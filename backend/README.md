@@ -111,35 +111,78 @@ python -m pip install -r requirements.txt
 
 ## 6. Configuration de PostgreSQL
 
-Créer un fichier `.env` à partir de `.env.example`.
+## Reconstruction de la base de données
 
-```ini
+Le dossier `database/` contient deux fichiers SQL :
+
+- `extensions.sql` : installation des extensions PostgreSQL.
+- `schema.sql` : création des neuf tables métier,
+  des contraintes, des relations et des index.
+
+### 1. Créer une base PostgreSQL vide
+
+Créer une base nommée `um6p_formations`.
+
+### 2. Installer les extensions
+
+Depuis le dossier backend :
+
+```bash
+psql -h localhost -p 5433 -U postgres -d um6p_formations -v ON_ERROR_STOP=1 -f database/extensions.sql
+```
+
+### 3. Créer les tables métier
+
+```bash
+psql -h localhost -p 5433 -U postgres -d um6p_formations -v ON_ERROR_STOP=1 --single-transaction -f database/schema.sql
+```
+
+### 4. Configurer le fichier .env
+
+Adapter les paramètres à son installation PostgreSQL.
+
 DB_NAME=um6p_formations
 DB_USER=postgres
 DB_PASSWORD=your_password
 DB_HOST=localhost
 DB_PORT=5433
+DJANGO_SECRET_KEY=your_secret_key
+
+Générer une clé secrète Django personnelle :
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
 ```
 
-Remplacer les valeurs par les paramètres réels de PostgreSQL.
+Ne jamais publier le fichier .env sur GitHub.
 
-Le fichier `.env` est confidentiel et ne doit jamais être partagé.
+### 5. Créer les tables internes Django
 
-Les neuf tables métier sont :
+```bash
+python manage.py migrate
+```
 
-- entreprises
-- participants
-- formations
-- formateurs
-- salles
-- sessions
-- inscriptions
-- invitations
-- pointages
+### 6. Créer un compte administrateur
 
-Ces tables sont gérées directement dans PostgreSQL. Les modèles Django correspondants utilisent `managed = False`.
+```bash
+python manage.py createsuperuser
+```
 
-Le schéma métier doit donc être installé séparément avant d'utiliser le backend.
+### 7. Démarrer le serveur
+
+```bash
+python manage.py runserver
+```
+
+Les scripts SQL ne contiennent aucune donnée personnelle
+ni aucun compte utilisateur.
+
+La reconstruction a été vérifiée avec PostgreSQL 18.6.
+Les commandes SQL supposent que psql est accessible
+depuis le terminal. Sinon, utiliser son chemin complet.
+
+Adapter le port PostgreSQL à son installation.
+Exécuter les scripts uniquement sur une base vide.
 
 ## 7. Initialisation de Django
 
