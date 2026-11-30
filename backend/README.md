@@ -377,3 +377,61 @@ Améliorations futures :
 Version : 1.0.0 — Développement local.
 
 Backend fonctionnel, en cours de préparation pour l'intégration avec React.
+## Tests automatisés
+
+Le backend dispose de 67 tests automatisés utilisant Django Test Framework et Django REST Framework.
+
+### Exécution
+
+Depuis le dossier `backend`, avec l'environnement virtuel activé :
+
+```powershell
+python manage.py test formations --settings=config.test_settings --verbosity=2
+```
+
+Le serveur PostgreSQL doit être démarré. Il n'est pas nécessaire de lancer le serveur Django.
+
+### Isolation des données
+
+Les tests utilisent une base temporaire nommée `test_um6p_formations`.
+
+Le Test Runner personnalisé :
+
+1. Crée la base temporaire.
+2. Applique les migrations internes de Django.
+3. Vérifie le nom de la base utilisée.
+4. Installe les extensions PostgreSQL et les neuf tables métier.
+5. Exécute les tests.
+6. Supprime la base temporaire.
+
+La base principale `um6p_formations` n'est pas utilisée pour les opérations métier des tests.
+
+### Couverture fonctionnelle
+
+| Catégorie | Nombre de tests |
+|---|---:|
+| Base de données | 3 |
+| Authentification et permissions | 6 |
+| CRUD des participants | 9 |
+| Inscriptions | 9 |
+| Planification | 9 |
+| Pointages et compteurs | 14 |
+| Dashboard | 5 |
+| Statistiques | 12 |
+| **Total** | **67** |
+
+### Fichiers associés
+
+- `config/test_settings.py` : configuration dédiée aux tests.
+- `config/test_runner.py` : installation du schéma métier dans la base temporaire.
+- `formations/tests.py` : scénarios de tests automatisés.
+- `database/extensions.sql` : extensions PostgreSQL.
+- `database/schema.sql` : structure des tables métier.
+
+### Limites actuelles
+
+- Le chemin de l'exécutable `psql` correspond actuellement à PostgreSQL 18 sous Windows.
+- L'option `--keepdb` n'est pas prise en charge.
+- Les tests doivent être exécutés sans parallélisation.
+- Les tests ne couvrent pas exhaustivement tous les endpoints CRUD, les accès concurrents, la cybersécurité et l'intégration avec React.
+- Les agents IA et les applications externes sont hors périmètre.
