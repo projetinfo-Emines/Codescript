@@ -1,10 +1,11 @@
 from django.contrib import admin
 from django.urls import path, include
+from .auth_views import SecureTokenBlacklistView
 
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-    TokenVerifyView,
+from .auth_views import (
+    SecureTokenObtainPairView,
+    SecureTokenRefreshView,
+    SecureTokenVerifyView,
 )
 
 from drf_spectacular.views import (
@@ -22,19 +23,19 @@ urlpatterns = [
 
     path(
         'api/token/',
-        TokenObtainPairView.as_view(),
+        SecureTokenObtainPairView.as_view(),
         name='token_obtain_pair'
     ),
 
     path(
         'api/token/refresh/',
-        TokenRefreshView.as_view(),
+        SecureTokenRefreshView.as_view(),
         name='token_refresh'
     ),
 
     path(
         'api/token/verify/',
-        TokenVerifyView.as_view(),
+        SecureTokenVerifyView.as_view(),
         name='token_verify'
     ),
 
@@ -61,4 +62,9 @@ urlpatterns = [
         ),
         name='redoc'
     ),
+    path(
+    'api/token/logout/',
+    SecureTokenBlacklistView.as_view(),
+    name='token_logout'
+),
 ]

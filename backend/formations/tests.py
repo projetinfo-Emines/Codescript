@@ -1585,3 +1585,160 @@ class DashboardStatistiquesTests(APITestCase):
         self.assertEqual(
             indicateurs["taux_presence_restaurant"], 50
         )
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from rest_framework.test import APITestCase
+from unittest.mock import patch
+from config.throttles import LoginThrottle
+
+
+class JWTSecurityTests(APITestCase):
+
+    def setUp(self):
+        cache.clear()
+
+        self.password = "TestSecurity2026!Example"
+
+        self.user = get_user_model().objects.create_user(
+            username="security_test_admin",
+            password=self.password,
+            is_staff=True,
+        )
+
+        self.credentials = {
+            "username": self.user.username,
+            "password": self.password,
+        }
+
+    def tearDown(self):
+        cache.clear()
+        super().tearDown()
+
+    def login(self):
+        response = self.client.post(
+            "/api/token/",
+            self.credentials,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def test_token_rotation(self):
+        tokens = self.login()
+
+        response = self.client.post(
+            "/api/token/refresh/",
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+
+        self.assertNotEqual(
+            tokens["refresh"],
+            response.data["refresh"],
+        )
+
+    def test_old_refresh_token_rejected(self):
+        tokens = self.login()
+
+        response = self.client.post(
+            "/api/token/refresh/",
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            "/api/token/refresh/",
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_logout_blacklists_refresh_token(self):
+        tokens = self.login()
+
+        response = self.client.post(
+            "/api/token/logout/",
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            "/api/token/refresh/",
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_invalid_refresh_token(self):
+        response = self.client.post(
+            "/api/token/refresh/",
+            {"refresh": "invalid-token"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_invalid_access_token(self):
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Bearer invalid-token"
+        )
+
+        response = self.client.get("/api/dashboard/")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_access_token_after_logout(self):
+        tokens = self.login()
+
+        response = self.client.post(
+            "/api/token/logout/",
+            {"refresh": tokens["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}"
+        )
+
+        response = self.client.get("/api/dashboard/")
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_login_rate_limit(self):
+        with patch.object(
+            LoginThrottle,
+            "get_rate",
+            return_value="5/minute",
+        ):
+            for _ in range(5):
+                response = self.client.post(
+                    "/api/token/",
+                    {
+                        "username": self.user.username,
+                        "password": "incorrect-password",
+                    },
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, 401)
+
+            response = self.client.post(
+                "/api/token/",
+                self.credentials,
+                format="json",
+            )
+
+            self.assertEqual(response.status_code, 429)

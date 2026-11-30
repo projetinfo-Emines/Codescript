@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     'django_filters',
     'formations',
     'drf_spectacular',
+    'rest_framework_simplejwt.token_blacklist',
 ]
 
 MIDDLEWARE = [
@@ -157,9 +158,13 @@ REST_FRAMEWORK = {
 from datetime import timedelta
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+
     'AUTH_HEADER_TYPES': ('Bearer',),
+
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
 }
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
@@ -184,4 +189,9 @@ SPECTACULAR_SETTINGS = {
     'SERVE_AUTHENTICATION': [
         'rest_framework.authentication.SessionAuthentication',
     ],
+        'DEFAULT_THROTTLE_RATES': {
+        'login': '5/minute',
+        'token_refresh': '20/minute',
+        'token_verify': '30/minute',
+    },
 }
