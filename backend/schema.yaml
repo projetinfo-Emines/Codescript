@@ -1,0 +1,2145 @@
+openapi: 3.0.3
+info:
+  title: UM6P - Gestion des formations
+  version: 1.0.0
+  description: API REST de la plateforme administrative de gestion des formations
+    UM6P.
+paths:
+  /api/dashboard/:
+    get:
+      operationId: dashboard_retrieve
+      description: Retourne les indicateurs globaux, les inscriptions, les présences,
+        les prochaines sessions et les dernières inscriptions.
+      summary: Consulter le tableau de bord
+      tags:
+      - Dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/entreprises/:
+    get:
+      operationId: entreprises_list
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: type_organisme
+        schema:
+          type: string
+      tags:
+      - entreprises
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Entreprises'
+          description: ''
+    post:
+      operationId: entreprises_create
+      tags:
+      - entreprises
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Entreprises'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Entreprises'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Entreprises'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Entreprises'
+          description: ''
+  /api/entreprises/{id_entreprise}/:
+    get:
+      operationId: entreprises_retrieve
+      parameters:
+      - in: path
+        name: id_entreprise
+        schema:
+          type: integer
+        description: A unique integer value identifying this entreprises.
+        required: true
+      tags:
+      - entreprises
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Entreprises'
+          description: ''
+    put:
+      operationId: entreprises_update
+      parameters:
+      - in: path
+        name: id_entreprise
+        schema:
+          type: integer
+        description: A unique integer value identifying this entreprises.
+        required: true
+      tags:
+      - entreprises
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Entreprises'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Entreprises'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Entreprises'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Entreprises'
+          description: ''
+    patch:
+      operationId: entreprises_partial_update
+      parameters:
+      - in: path
+        name: id_entreprise
+        schema:
+          type: integer
+        description: A unique integer value identifying this entreprises.
+        required: true
+      tags:
+      - entreprises
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedEntreprises'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedEntreprises'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedEntreprises'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Entreprises'
+          description: ''
+    delete:
+      operationId: entreprises_destroy
+      parameters:
+      - in: path
+        name: id_entreprise
+        schema:
+          type: integer
+        description: A unique integer value identifying this entreprises.
+        required: true
+      tags:
+      - entreprises
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/formateurs/:
+    get:
+      operationId: formateurs_list
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: specialite
+        schema:
+          type: string
+      tags:
+      - formateurs
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Formateurs'
+          description: ''
+    post:
+      operationId: formateurs_create
+      tags:
+      - formateurs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Formateurs'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Formateurs'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Formateurs'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formateurs'
+          description: ''
+  /api/formateurs/{id_formateur}/:
+    get:
+      operationId: formateurs_retrieve
+      parameters:
+      - in: path
+        name: id_formateur
+        schema:
+          type: integer
+        description: A unique integer value identifying this formateurs.
+        required: true
+      tags:
+      - formateurs
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formateurs'
+          description: ''
+    put:
+      operationId: formateurs_update
+      parameters:
+      - in: path
+        name: id_formateur
+        schema:
+          type: integer
+        description: A unique integer value identifying this formateurs.
+        required: true
+      tags:
+      - formateurs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Formateurs'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Formateurs'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Formateurs'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formateurs'
+          description: ''
+    patch:
+      operationId: formateurs_partial_update
+      parameters:
+      - in: path
+        name: id_formateur
+        schema:
+          type: integer
+        description: A unique integer value identifying this formateurs.
+        required: true
+      tags:
+      - formateurs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedFormateurs'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedFormateurs'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedFormateurs'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formateurs'
+          description: ''
+    delete:
+      operationId: formateurs_destroy
+      parameters:
+      - in: path
+        name: id_formateur
+        schema:
+          type: integer
+        description: A unique integer value identifying this formateurs.
+        required: true
+      tags:
+      - formateurs
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/formations/:
+    get:
+      operationId: formations_list
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - formations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Formations'
+          description: ''
+    post:
+      operationId: formations_create
+      tags:
+      - formations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Formations'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Formations'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Formations'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formations'
+          description: ''
+  /api/formations/{id_formation}/:
+    get:
+      operationId: formations_retrieve
+      parameters:
+      - in: path
+        name: id_formation
+        schema:
+          type: integer
+        description: A unique integer value identifying this formations.
+        required: true
+      tags:
+      - formations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formations'
+          description: ''
+    put:
+      operationId: formations_update
+      parameters:
+      - in: path
+        name: id_formation
+        schema:
+          type: integer
+        description: A unique integer value identifying this formations.
+        required: true
+      tags:
+      - formations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Formations'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Formations'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Formations'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formations'
+          description: ''
+    patch:
+      operationId: formations_partial_update
+      parameters:
+      - in: path
+        name: id_formation
+        schema:
+          type: integer
+        description: A unique integer value identifying this formations.
+        required: true
+      tags:
+      - formations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedFormations'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedFormations'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedFormations'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formations'
+          description: ''
+    delete:
+      operationId: formations_destroy
+      parameters:
+      - in: path
+        name: id_formation
+        schema:
+          type: integer
+        description: A unique integer value identifying this formations.
+        required: true
+      tags:
+      - formations
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/formations/{id_formation}/participants/:
+    get:
+      operationId: formations_participants_retrieve
+      parameters:
+      - in: path
+        name: id_formation
+        schema:
+          type: integer
+        description: A unique integer value identifying this formations.
+        required: true
+      tags:
+      - formations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Formations'
+          description: ''
+  /api/inscriptions/:
+    get:
+      operationId: inscriptions_list
+      parameters:
+      - in: query
+        name: id_formation
+        schema:
+          type: integer
+      - in: query
+        name: id_participant
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: type_inscription
+        schema:
+          type: string
+          enum:
+          - prealable
+          - sur_place
+        description: |-
+          * `prealable` - Préalable
+          * `sur_place` - Sur place
+      tags:
+      - inscriptions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Inscriptions'
+          description: ''
+    post:
+      operationId: inscriptions_create
+      tags:
+      - inscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Inscriptions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Inscriptions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Inscriptions'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inscriptions'
+          description: ''
+  /api/inscriptions/{id_inscription}/:
+    get:
+      operationId: inscriptions_retrieve
+      parameters:
+      - in: path
+        name: id_inscription
+        schema:
+          type: integer
+        description: A unique integer value identifying this inscriptions.
+        required: true
+      tags:
+      - inscriptions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inscriptions'
+          description: ''
+    put:
+      operationId: inscriptions_update
+      parameters:
+      - in: path
+        name: id_inscription
+        schema:
+          type: integer
+        description: A unique integer value identifying this inscriptions.
+        required: true
+      tags:
+      - inscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Inscriptions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Inscriptions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Inscriptions'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inscriptions'
+          description: ''
+    patch:
+      operationId: inscriptions_partial_update
+      parameters:
+      - in: path
+        name: id_inscription
+        schema:
+          type: integer
+        description: A unique integer value identifying this inscriptions.
+        required: true
+      tags:
+      - inscriptions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedInscriptions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedInscriptions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedInscriptions'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inscriptions'
+          description: ''
+    delete:
+      operationId: inscriptions_destroy
+      parameters:
+      - in: path
+        name: id_inscription
+        schema:
+          type: integer
+        description: A unique integer value identifying this inscriptions.
+        required: true
+      tags:
+      - inscriptions
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/invitations/:
+    get:
+      operationId: invitations_list
+      parameters:
+      - in: query
+        name: id_inscription
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: statut_envoi
+        schema:
+          type: string
+          enum:
+          - a_envoyer
+          - echec
+          - envoyee
+        description: |-
+          * `a_envoyer` - À envoyer
+          * `envoyee` - Envoyée
+          * `echec` - Échec
+      tags:
+      - invitations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Invitations'
+          description: ''
+    post:
+      operationId: invitations_create
+      tags:
+      - invitations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Invitations'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Invitations'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Invitations'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitations'
+          description: ''
+  /api/invitations/{id_invitation}/:
+    get:
+      operationId: invitations_retrieve
+      parameters:
+      - in: path
+        name: id_invitation
+        schema:
+          type: integer
+        description: A unique integer value identifying this invitations.
+        required: true
+      tags:
+      - invitations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitations'
+          description: ''
+    put:
+      operationId: invitations_update
+      parameters:
+      - in: path
+        name: id_invitation
+        schema:
+          type: integer
+        description: A unique integer value identifying this invitations.
+        required: true
+      tags:
+      - invitations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Invitations'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Invitations'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Invitations'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitations'
+          description: ''
+    patch:
+      operationId: invitations_partial_update
+      parameters:
+      - in: path
+        name: id_invitation
+        schema:
+          type: integer
+        description: A unique integer value identifying this invitations.
+        required: true
+      tags:
+      - invitations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedInvitations'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedInvitations'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedInvitations'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitations'
+          description: ''
+    delete:
+      operationId: invitations_destroy
+      parameters:
+      - in: path
+        name: id_invitation
+        schema:
+          type: integer
+        description: A unique integer value identifying this invitations.
+        required: true
+      tags:
+      - invitations
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/participants/:
+    get:
+      operationId: participants_list
+      parameters:
+      - in: query
+        name: id_entreprise
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - participants
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Participants'
+          description: ''
+    post:
+      operationId: participants_create
+      tags:
+      - participants
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Participants'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Participants'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Participants'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participants'
+          description: ''
+  /api/participants/{id_participant}/:
+    get:
+      operationId: participants_retrieve
+      parameters:
+      - in: path
+        name: id_participant
+        schema:
+          type: integer
+        description: A unique integer value identifying this participants.
+        required: true
+      tags:
+      - participants
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participants'
+          description: ''
+    put:
+      operationId: participants_update
+      parameters:
+      - in: path
+        name: id_participant
+        schema:
+          type: integer
+        description: A unique integer value identifying this participants.
+        required: true
+      tags:
+      - participants
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Participants'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Participants'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Participants'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participants'
+          description: ''
+    patch:
+      operationId: participants_partial_update
+      parameters:
+      - in: path
+        name: id_participant
+        schema:
+          type: integer
+        description: A unique integer value identifying this participants.
+        required: true
+      tags:
+      - participants
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedParticipants'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedParticipants'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedParticipants'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participants'
+          description: ''
+    delete:
+      operationId: participants_destroy
+      parameters:
+      - in: path
+        name: id_participant
+        schema:
+          type: integer
+        description: A unique integer value identifying this participants.
+        required: true
+      tags:
+      - participants
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/pointages/:
+    get:
+      operationId: pointages_list
+      parameters:
+      - in: query
+        name: entree_cci
+        schema:
+          type: boolean
+      - in: query
+        name: id_formation
+        schema:
+          type: integer
+      - in: query
+        name: id_participant
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: query
+        name: resto
+        schema:
+          type: boolean
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: session
+        schema:
+          type: boolean
+      tags:
+      - pointages
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pointages'
+          description: ''
+    post:
+      operationId: pointages_create
+      tags:
+      - pointages
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Pointages'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Pointages'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Pointages'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pointages'
+          description: ''
+  /api/pointages/{id_pointage}/:
+    get:
+      operationId: pointages_retrieve
+      parameters:
+      - in: path
+        name: id_pointage
+        schema:
+          type: integer
+        description: A unique integer value identifying this pointages.
+        required: true
+      tags:
+      - pointages
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pointages'
+          description: ''
+    put:
+      operationId: pointages_update
+      parameters:
+      - in: path
+        name: id_pointage
+        schema:
+          type: integer
+        description: A unique integer value identifying this pointages.
+        required: true
+      tags:
+      - pointages
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Pointages'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Pointages'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Pointages'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pointages'
+          description: ''
+    patch:
+      operationId: pointages_partial_update
+      parameters:
+      - in: path
+        name: id_pointage
+        schema:
+          type: integer
+        description: A unique integer value identifying this pointages.
+        required: true
+      tags:
+      - pointages
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPointages'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPointages'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPointages'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pointages'
+          description: ''
+    delete:
+      operationId: pointages_destroy
+      parameters:
+      - in: path
+        name: id_pointage
+        schema:
+          type: integer
+        description: A unique integer value identifying this pointages.
+        required: true
+      tags:
+      - pointages
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/salles/:
+    get:
+      operationId: salles_list
+      parameters:
+      - in: query
+        name: capacite
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - salles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Salles'
+          description: ''
+    post:
+      operationId: salles_create
+      tags:
+      - salles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Salles'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Salles'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Salles'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salles'
+          description: ''
+  /api/salles/{id_salle}/:
+    get:
+      operationId: salles_retrieve
+      parameters:
+      - in: path
+        name: id_salle
+        schema:
+          type: integer
+        description: A unique integer value identifying this salles.
+        required: true
+      tags:
+      - salles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salles'
+          description: ''
+    put:
+      operationId: salles_update
+      parameters:
+      - in: path
+        name: id_salle
+        schema:
+          type: integer
+        description: A unique integer value identifying this salles.
+        required: true
+      tags:
+      - salles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Salles'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Salles'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Salles'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salles'
+          description: ''
+    patch:
+      operationId: salles_partial_update
+      parameters:
+      - in: path
+        name: id_salle
+        schema:
+          type: integer
+        description: A unique integer value identifying this salles.
+        required: true
+      tags:
+      - salles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSalles'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSalles'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSalles'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salles'
+          description: ''
+    delete:
+      operationId: salles_destroy
+      parameters:
+      - in: path
+        name: id_salle
+        schema:
+          type: integer
+        description: A unique integer value identifying this salles.
+        required: true
+      tags:
+      - salles
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/sessions/:
+    get:
+      operationId: sessions_list
+      parameters:
+      - in: query
+        name: date_session
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: id_formateur
+        schema:
+          type: integer
+      - in: query
+        name: id_formation
+        schema:
+          type: integer
+      - in: query
+        name: id_salle
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - sessions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Sessions'
+          description: ''
+    post:
+      operationId: sessions_create
+      tags:
+      - sessions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Sessions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Sessions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Sessions'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sessions'
+          description: ''
+  /api/sessions/{id_session}/:
+    get:
+      operationId: sessions_retrieve
+      parameters:
+      - in: path
+        name: id_session
+        schema:
+          type: integer
+        description: A unique integer value identifying this sessions.
+        required: true
+      tags:
+      - sessions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sessions'
+          description: ''
+    put:
+      operationId: sessions_update
+      parameters:
+      - in: path
+        name: id_session
+        schema:
+          type: integer
+        description: A unique integer value identifying this sessions.
+        required: true
+      tags:
+      - sessions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Sessions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Sessions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Sessions'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sessions'
+          description: ''
+    patch:
+      operationId: sessions_partial_update
+      parameters:
+      - in: path
+        name: id_session
+        schema:
+          type: integer
+        description: A unique integer value identifying this sessions.
+        required: true
+      tags:
+      - sessions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSessions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSessions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSessions'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sessions'
+          description: ''
+    delete:
+      operationId: sessions_destroy
+      parameters:
+      - in: path
+        name: id_session
+        schema:
+          type: integer
+        description: A unique integer value identifying this sessions.
+        required: true
+      tags:
+      - sessions
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/statistiques/:
+    get:
+      operationId: statistiques_retrieve
+      description: Retourne les statistiques globales ou les statistiques spécifiques
+        à une formation.
+      summary: Consulter les statistiques
+      parameters:
+      - in: query
+        name: id_formation
+        schema:
+          type: integer
+        description: Identifiant de la formation
+      tags:
+      - Statistiques
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/token/:
+    post:
+      operationId: token_create
+      description: |-
+        Takes a set of user credentials and returns an access and refresh JSON web
+        token pair to prove the authentication of those credentials.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenObtainPair'
+          description: ''
+  /api/token/refresh/:
+    post:
+      operationId: token_refresh_create
+      description: |-
+        Takes a refresh type JSON web token and returns an access type JSON web
+        token if the refresh token is valid.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+  /api/token/verify/:
+    post:
+      operationId: token_verify_create
+      description: |-
+        Takes a token and indicates if it is valid.  This view provides no
+        information about a token's fitness for a particular use.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenVerify'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenVerify'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenVerify'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenVerify'
+          description: ''
+components:
+  schemas:
+    Entreprises:
+      type: object
+      properties:
+        id_entreprise:
+          type: integer
+          readOnly: true
+        nom:
+          type: string
+          maxLength: 150
+        type_organisme:
+          type: string
+          nullable: true
+          maxLength: 50
+      required:
+      - id_entreprise
+      - nom
+    Formateurs:
+      type: object
+      properties:
+        id_formateur:
+          type: integer
+          readOnly: true
+        nom_complet:
+          type: string
+          maxLength: 150
+        email:
+          nullable: true
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 150
+          - type: string
+            maxLength: 0
+        specialite:
+          type: string
+          nullable: true
+          maxLength: 150
+      required:
+      - id_formateur
+      - nom_complet
+    Formations:
+      type: object
+      properties:
+        id_formation:
+          type: integer
+          readOnly: true
+        nom_formation:
+          type: string
+          maxLength: 150
+        description:
+          type: string
+          nullable: true
+      required:
+      - id_formation
+      - nom_formation
+    Inscriptions:
+      type: object
+      properties:
+        id_inscription:
+          type: integer
+          readOnly: true
+        nom_participant:
+          type: string
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        date_inscription:
+          type: string
+          format: date-time
+        type_inscription:
+          $ref: '#/components/schemas/TypeInscriptionEnum'
+        token_qr:
+          type: string
+          nullable: true
+          maxLength: 100
+        id_participant:
+          type: integer
+        id_formation:
+          type: integer
+      required:
+      - id_formation
+      - id_inscription
+      - id_participant
+      - nom_formation
+      - nom_participant
+      - type_inscription
+    Invitations:
+      type: object
+      properties:
+        id_invitation:
+          type: integer
+          readOnly: true
+        nom_participant:
+          type: string
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        date_envoi:
+          type: string
+          format: date-time
+          nullable: true
+        statut_envoi:
+          $ref: '#/components/schemas/StatutEnvoiEnum'
+        tentatives:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        erreur_envoi:
+          type: string
+          nullable: true
+        id_inscription:
+          type: integer
+      required:
+      - id_inscription
+      - id_invitation
+      - nom_formation
+      - nom_participant
+    Participants:
+      type: object
+      properties:
+        id_participant:
+          type: integer
+          readOnly: true
+        nom_entreprise:
+          type: string
+          readOnly: true
+        nom_complet:
+          type: string
+          maxLength: 150
+        email:
+          nullable: true
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 150
+          - type: string
+            maxLength: 0
+        matricule:
+          type: string
+          nullable: true
+          maxLength: 50
+        id_entreprise:
+          type: integer
+          nullable: true
+      required:
+      - id_participant
+      - nom_complet
+      - nom_entreprise
+    PatchedEntreprises:
+      type: object
+      properties:
+        id_entreprise:
+          type: integer
+          readOnly: true
+        nom:
+          type: string
+          maxLength: 150
+        type_organisme:
+          type: string
+          nullable: true
+          maxLength: 50
+    PatchedFormateurs:
+      type: object
+      properties:
+        id_formateur:
+          type: integer
+          readOnly: true
+        nom_complet:
+          type: string
+          maxLength: 150
+        email:
+          nullable: true
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 150
+          - type: string
+            maxLength: 0
+        specialite:
+          type: string
+          nullable: true
+          maxLength: 150
+    PatchedFormations:
+      type: object
+      properties:
+        id_formation:
+          type: integer
+          readOnly: true
+        nom_formation:
+          type: string
+          maxLength: 150
+        description:
+          type: string
+          nullable: true
+    PatchedInscriptions:
+      type: object
+      properties:
+        id_inscription:
+          type: integer
+          readOnly: true
+        nom_participant:
+          type: string
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        date_inscription:
+          type: string
+          format: date-time
+        type_inscription:
+          $ref: '#/components/schemas/TypeInscriptionEnum'
+        token_qr:
+          type: string
+          nullable: true
+          maxLength: 100
+        id_participant:
+          type: integer
+        id_formation:
+          type: integer
+    PatchedInvitations:
+      type: object
+      properties:
+        id_invitation:
+          type: integer
+          readOnly: true
+        nom_participant:
+          type: string
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        date_envoi:
+          type: string
+          format: date-time
+          nullable: true
+        statut_envoi:
+          $ref: '#/components/schemas/StatutEnvoiEnum'
+        tentatives:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        erreur_envoi:
+          type: string
+          nullable: true
+        id_inscription:
+          type: integer
+    PatchedParticipants:
+      type: object
+      properties:
+        id_participant:
+          type: integer
+          readOnly: true
+        nom_entreprise:
+          type: string
+          readOnly: true
+        nom_complet:
+          type: string
+          maxLength: 150
+        email:
+          nullable: true
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 150
+          - type: string
+            maxLength: 0
+        matricule:
+          type: string
+          nullable: true
+          maxLength: 50
+        id_entreprise:
+          type: integer
+          nullable: true
+    PatchedPointages:
+      type: object
+      properties:
+        id_pointage:
+          type: integer
+          readOnly: true
+        nom_participant:
+          type: string
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        resto:
+          type: boolean
+        session:
+          type: boolean
+        entree_cci:
+          type: boolean
+        nb_passages_resto:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        nb_presences_salle:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        id_participant:
+          type: integer
+        id_formation:
+          type: integer
+    PatchedSalles:
+      type: object
+      properties:
+        id_salle:
+          type: integer
+          readOnly: true
+        nom_salle:
+          type: string
+          maxLength: 100
+        capacite:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+    PatchedSessions:
+      type: object
+      properties:
+        id_session:
+          type: integer
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        nom_salle:
+          type: string
+          readOnly: true
+        nom_formateur:
+          type: string
+          readOnly: true
+        date_session:
+          type: string
+          format: date
+        heure_debut:
+          type: string
+          format: time
+        heure_fin:
+          type: string
+          format: time
+        id_formation:
+          type: integer
+        id_salle:
+          type: integer
+        id_formateur:
+          type: integer
+    Pointages:
+      type: object
+      properties:
+        id_pointage:
+          type: integer
+          readOnly: true
+        nom_participant:
+          type: string
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        resto:
+          type: boolean
+        session:
+          type: boolean
+        entree_cci:
+          type: boolean
+        nb_passages_resto:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        nb_presences_salle:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        id_participant:
+          type: integer
+        id_formation:
+          type: integer
+      required:
+      - id_formation
+      - id_participant
+      - id_pointage
+      - nom_formation
+      - nom_participant
+    Salles:
+      type: object
+      properties:
+        id_salle:
+          type: integer
+          readOnly: true
+        nom_salle:
+          type: string
+          maxLength: 100
+        capacite:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+      required:
+      - capacite
+      - id_salle
+      - nom_salle
+    Sessions:
+      type: object
+      properties:
+        id_session:
+          type: integer
+          readOnly: true
+        nom_formation:
+          type: string
+          readOnly: true
+        nom_salle:
+          type: string
+          readOnly: true
+        nom_formateur:
+          type: string
+          readOnly: true
+        date_session:
+          type: string
+          format: date
+        heure_debut:
+          type: string
+          format: time
+        heure_fin:
+          type: string
+          format: time
+        id_formation:
+          type: integer
+        id_salle:
+          type: integer
+        id_formateur:
+          type: integer
+      required:
+      - date_session
+      - heure_debut
+      - heure_fin
+      - id_formateur
+      - id_formation
+      - id_salle
+      - id_session
+      - nom_formateur
+      - nom_formation
+      - nom_salle
+    StatutEnvoiEnum:
+      enum:
+      - a_envoyer
+      - envoyee
+      - echec
+      type: string
+      description: |-
+        * `a_envoyer` - À envoyer
+        * `envoyee` - Envoyée
+        * `echec` - Échec
+    TokenObtainPair:
+      type: object
+      properties:
+        username:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          readOnly: true
+      required:
+      - access
+      - password
+      - refresh
+      - username
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          writeOnly: true
+      required:
+      - access
+      - refresh
+    TokenVerify:
+      type: object
+      properties:
+        token:
+          type: string
+          writeOnly: true
+      required:
+      - token
+    TypeInscriptionEnum:
+      enum:
+      - prealable
+      - sur_place
+      type: string
+      description: |-
+        * `prealable` - Préalable
+        * `sur_place` - Sur place
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

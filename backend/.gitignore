@@ -1,0 +1,21 @@
+# Environnement virtuel
+venv/
+.venv/
+
+# Informations confidentielles
+.env
+
+# Fichiers temporaires Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Base SQLite
+db.sqlite3
+
+# Fichiers journaux
+*.log
+
+# Fichiers temporaires de tests
+.pytest_cache/
+.coverage
