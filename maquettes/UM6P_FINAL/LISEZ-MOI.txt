@@ -1,0 +1,54 @@
+UM6P — ADMINISTRATION DES FORMATIONS | MAQUETTES FINALES
+======================================================
+
+1. LANCEMENT (Windows)
+Décompressez entièrement le ZIP, puis ouvrez LANCER_SUR_WINDOWS.bat.
+Adresse : http://localhost:8765/index.html
+Si nécessaire : ouvrez CMD dans ce dossier et tapez :
+    py -m http.server 8765 --bind 127.0.0.1
+Puis ouvrez l'adresse ci-dessus dans Chrome. Python 3 est nécessaire pour
+le serveur HTTP local. Aucun npm, Django ou PostgreSQL n'est requis ici.
+La connexion est fictive : les champs sont préremplis.
+
+2. SOURCES ET CHOIX
+UM6P3 : connexion, tableau de bord, modules, planification, inscriptions,
+paramètres ; UM6P2ch : participants, présences, statistiques ; UM6P1c :
+formateurs et boîte de réception administrateur. Le logo fourni est utilisé
+sur la connexion, la barre latérale et l'invitation imprimable.
+Les vues sélectionnées ont été adaptées à une feuille de style commune
+et à un seul état de démonstration. Les champs qui ne figurent pas dans
+le MCD ont été retirés des formulaires métier (thématique, formateur
+référent du module, téléphone, capacité propre au module, etc.).
+La durée d'une formation est la somme des durées de ses sessions.
+Les salles sont gérées depuis Planification ; les organismes sont créés
+ou réutilisés depuis la fiche participant. Le remplissage en statistiques
+est calculé selon la capacité de la plus petite salle planifiée.
+
+3. LIMITES DU PROTOTYPE
+Les 11 pages sont en HTML/CSS/JavaScript ; données fictives conservées
+sur un seul navigateur via localStorage. Aucune connexion réseau vers
+PostgreSQL, Django, React ou des agents IA. Les invitations et messages
+sont simulés ; les QR sont des illustrations, non des accès utilisables.
+L'authentification et les permissions ne protègent aucune ressource réelle.
+L'import CSV est fonctionnel côté navigateur ; l'import XLSX direct n'est
+pas implémenté (enregistrer le fichier Excel en CSV d'abord).
+Les exemples de sessions ont été conservés en novembre 2026, avec une
+correction de chevauchement initial. Le bouton Aujourd'hui permet de
+revenir au calendrier courant. Les statistiques sont calculées, pas figées.
+Les UUID textuels et alias du modèle de démonstration ne sont pas les types
+SQL ; voir CORRESPONDANCE_BDD.md pour le futur backend.
+Une désinscription supprime localement ses invitations et pointages après
+confirmation ; les suppressions d'entités référencées sont bloquées.
+Le centre d'aide du menu permet de réinitialiser les données fictives.
+
+4. TESTS
+Avec Node.js 18 ou supérieur :
+    node tests/validation.cjs
+Les tests exécutent le JavaScript dans un environnement DOM simulé.
+Vérification : rendu des 10 pages administrateur, clés de référence,
+doublons d'e-mail/matricule/inscription, invitations, persistance,
+conflits de salle/formateur, horaires adjacents, formulaire de session,
+capacité positive, cohérence des compteurs et booléens.
+Limite : l'environnement Chromium disponible bloquait la navigation ;
+le rendu visuel et les clics dans un navigateur réel restent à contrôler.
+L'intégration PostgreSQL et les tests API appartiennent à la prochaine phase.
