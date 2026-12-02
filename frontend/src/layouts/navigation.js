@@ -1,12 +1,1 @@
-export const NAV = [
-  ['dashboard', 'Tableau de bord', '▦'],
-  ['modules', 'Modules', '▣'],
-  ['planification', 'Planification', '▦'],
-  ['participants', 'Participants', '♧'],
-  ['formateurs', 'Formateurs', '♢'],
-  ['inscriptions', 'Inscriptions', '▧'],
-  ['presences', 'Présences', '⌗'],
-  ['agents', 'Agents IA', '♙'],
-  ['statistiques', 'Statistiques', '▥'],
-  ['parametres', 'Paramètres', '⚙']
-]
+export const NAV=[['dashboard','Tableau de bord','LayoutDashboard'],['modules','Modules','BookOpen'],['planification','Planification','CalendarDays'],['participants','Participants','Users'],['formateurs','Formateurs','GraduationCap'],['inscriptions','Inscriptions','ClipboardList'],['presences','Présences','ClipboardCheck'],['agents','Agents IA','Bot'],['statistiques','Statistiques','ChartBar'],['parametres','Paramètres','Settings']]
