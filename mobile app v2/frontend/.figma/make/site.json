@@ -1,0 +1,10 @@
+{
+  "description": "UM6P attendance app for administrators to scan participant badges, manage sessions, and record attendance, with quick enrollment for unregistered attendees.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
