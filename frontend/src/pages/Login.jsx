@@ -1,0 +1,10 @@
+import {useState} from 'react'
+import {Navigate} from 'react-router-dom'
+import {login,errorMessage} from '../api/client'
+import {useAuth} from '../auth/useAuth'
+export default function Login(){
+ const session=useAuth(); const [username,setUsername]=useState(''); const [password,setPassword]=useState(''); const [visible,setVisible]=useState(false); const [busy,setBusy]=useState(false); const [error,setError]=useState('')
+ if(session) return <Navigate to="/dashboard" replace/>
+ async function submit(e){e.preventDefault();setBusy(true);setError('');try{await login(username,password)}catch(err){setError(errorMessage(err))}finally{setBusy(false)}}
+ return <main className="login-layout"><section className="photo"><div className="login-brand"><img src="/assets/logo-um6p.png" alt="Université Mohammed VI Polytechnique"/></div><div className="location">UNIVERSITÉ MOHAMMED VI POLYTECHNIQUE<br/><br/>⌖ &nbsp;Campus de Benguerir · Maroc</div></section><section className="login-content"><span className="language">Français</span><div className="formbox"><div className="eyebrow">♧ &nbsp; Formation continue</div><h2>Bienvenue sur votre espace</h2><p>Gestion des formations UM6P · Espace administration.</p><form onSubmit={submit}><label htmlFor="username">Nom d’utilisateur *</label><input id="username" type="text" autoComplete="username" required value={username} onChange={e=>setUsername(e.target.value)}/><label htmlFor="pwd">Mot de passe *</label><div className="pw"><input id="pwd" type={visible?'text':'password'} autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" aria-label={visible?'Masquer le mot de passe':'Afficher le mot de passe'} onClick={()=>setVisible(v=>!v)}>◉</button></div><p className="login-note">Utilisez votre compte administrateur Django.</p><button className="submit" disabled={busy} type="submit">{busy?'Connexion…':'Se connecter　→'}</button>{error&&<small id="loginError" role="alert">{error}</small>}</form><div className="help">Un problème de connexion ? Contactez votre administrateur.</div></div><footer>© 2026 UM6P. Tous droits réservés.</footer></section></main>
+}

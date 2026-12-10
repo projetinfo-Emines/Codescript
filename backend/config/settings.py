@@ -137,6 +137,8 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+from datetime import timedelta
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework_simplejwt.authentication.JWTAuthentication',
@@ -152,10 +154,14 @@ REST_FRAMEWORK = {
         'rest_framework.filters.OrderingFilter',
     ],
 
-    'DEFAULT_SCHEMA_CLASS':
-        'drf_spectacular.openapi.AutoSchema',
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+
+    'DEFAULT_THROTTLE_RATES': {
+        'login': '5/minute',
+        'token_refresh': '20/minute',
+        'token_verify': '30/minute',
+    },
 }
-from datetime import timedelta
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
@@ -166,10 +172,12 @@ SIMPLE_JWT = {
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
 }
+
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+
 SPECTACULAR_SETTINGS = {
     'TITLE': 'UM6P - Gestion des formations',
 
@@ -189,9 +197,4 @@ SPECTACULAR_SETTINGS = {
     'SERVE_AUTHENTICATION': [
         'rest_framework.authentication.SessionAuthentication',
     ],
-        'DEFAULT_THROTTLE_RATES': {
-        'login': '5/minute',
-        'token_refresh': '20/minute',
-        'token_verify': '30/minute',
-    },
 }
