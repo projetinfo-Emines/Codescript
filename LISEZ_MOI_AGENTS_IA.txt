@@ -1,0 +1,34 @@
+UM6P — NOUVELLE PAGE AGENTS IA (FRONTEND UNIQUEMENT)
+09 décembre 2026
+
+Cette livraison remplace la page Agents IA du frontend React.
+Elle conserve le backend Django et les neuf tables PostgreSQL de la branche frontend.
+Aucune nouvelle table n'a été créée : elle sera conçue et intégrée plus tard.
+
+Pour lancer, ouvrir un terminal dans backend et démarrer le serveur Django déjà
+configuré comme auparavant, puis dans frontend : npm install ; npm run dev.
+Se connecter, puis visiter /agents.
+
+La page montre deux agents (Lecture et Vision) et une boîte de messages avec
+quatre sections : message reçu, analyse, action proposée et décision admin.
+Les actions peuvent être approuvées, modifiées, refusées, reportées ou archivées.
+
+La prévisualisation actuelle enregistre ses exemples dans le navigateur
+(localStorage). Les agents réels ne lisent pas encore ces données ; aucun e-mail
+n'est envoyé et aucune inscription n'est effectuée par ce composant.
+
+Quand la table sera créée, le paramètre VITE_AGENT_INBOX_SOURCE pourra être
+mis à api, après implémentation des endpoints prévus dans la documentation
+frontend/AGENTS_IA_FRONTEND_README.md. React ne parle jamais directement à SQL.
+
+Fichiers clés :
+  frontend/src/pages/Agents.jsx
+  frontend/src/pages/agents.css
+  frontend/src/api/agentInbox.js
+  frontend/src/App.jsx
+  frontend/src/layouts/AdminLayout.jsx
+  frontend/src/pages/Administration.jsx
+
+Testé : syntaxe JS/JSX et actions du magasin local (5 exemples).
+Limite technique de cette livraison : le build Vite complet n'a pas pu être
+exécuté dans cet environnement car le registre npm était inaccessible.

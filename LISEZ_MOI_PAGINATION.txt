@@ -1,0 +1,38 @@
+UM6P — PAGINATION ET NETTOYAGE DES TEXTES
+===========================================
+
+DESTINATION POUR L'EXTRACTION :
+C:\Users\user\Desktop\UM6P_WEB
+
+Archive organisée avec le dossier frontend/ à la racine.
+
+AVANT : fermer toute édition non sauvegardée des fichiers concernés et
+faire une copie de sauvegarde du dossier frontend/src (ou utiliser Git).
+
+1. Téléchargez le ZIP.
+2. Clic droit > Extraire tout.
+3. Destination : C:\Users\user\Desktop\UM6P_WEB
+4. Acceptez le remplacement des fichiers existants.
+   Ne créez pas UM6P_WEB/frontend/frontend/.
+5. Laissez tourner Django ; dans PowerShell, depuis UM6P_WEB/frontend :
+   npm.cmd run dev
+6. Rafraîchissez Chrome : Ctrl + Shift + R.
+
+NOUVEAUTÉS
+- Pagination automatique des tableaux de listes (10, 20, 50 lignes/page)
+- Numéros de page et boutons première/précédente/suivante/dernière
+- Remise à la première page lors du changement de filtre sur les
+  pages Participants, Modules, Inscriptions, Présences, Agents IA et Paramètres
+- Pagination des cartes Formateurs et de la boîte de réception Agents IA
+- Nettoyage des sous-titres et bannières de démonstration des écrans concernés
+- Les exportations Excel continuent de porter sur les résultats filtrés entiers
+- Aucun changement à l'API Django et à PostgreSQL
+
+NOTE DE PRÉCISION
+La page Paramètres reste locale ; les permissions préparées dans l'interface
+ne sont pas appliquées aux comptes Django. Les décisions des agents IA
+ne sont transmises qu'après connexion du futur service de messagerie.
+L'interface adapte les libellés d'action lorsqu'elle fonctionne localement.
+
+Contrôle réalisé : analyse syntaxique de tous les fichiers JSX/JavaScript.
+Build Vite complet non exécuté ici (dépendances npm indisponibles).
