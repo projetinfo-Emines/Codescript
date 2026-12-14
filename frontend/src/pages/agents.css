@@ -28,3 +28,12 @@
 @media (min-width:1251px){.ai-inbox-heading{align-items:center}.ai-filter-controls{flex-wrap:nowrap;flex-shrink:0}}
 
 .ai-preview-notice{display:flex;align-items:center;gap:10px;margin:-7px 0 22px;padding:12px 16px;border:1px solid #dbe5df;border-radius:9px;background:#f3f7f4;color:#57715f;font-size:12px;line-height:1.5}.ai-preview-notice svg{flex-shrink:0}
+
+/* Prévisualisation bornée des pièces jointes Excel (lecture seule). */
+.ai-documents-title{font-size:14px;margin:0 0 12px;color:var(--ai-green)}
+.ai-document-card{border:1px solid var(--ai-border);background:#f9fcfa;border-radius:9px;padding:14px;margin:10px 0;overflow-wrap:anywhere}
+.ai-document-card>strong{font-size:13px}.ai-document-card p,.ai-document-card li{font-size:12px;color:#5b6b60;line-height:1.6}
+.ai-document-card ul{padding-left:18px}.ai-document-card summary{cursor:pointer;color:var(--ai-green);font-size:12px;font-weight:700;margin:10px 0}
+.ai-document-table-wrap{overflow-x:auto}.ai-document-table{width:100%;border-collapse:collapse;font-size:11px}
+.ai-document-table th,.ai-document-table td{border-bottom:1px solid var(--ai-border);padding:7px;text-align:left;white-space:nowrap}
+.ai-document-card small{display:block;color:#788b7f;font-size:11px;margin-top:12px}

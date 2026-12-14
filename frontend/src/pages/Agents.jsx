@@ -67,6 +67,8 @@ export default function Agents() {
   const [decision,setDecision] = useState('approuver')
   const [instruction,setInstruction] = useState('')
   const [identity,setIdentity] = useState('')
+  const [formations,setFormations] = useState([])
+  const [formationId,setFormationId] = useState('')
   const [visionIdentity,setVisionIdentity] = useState('')
   const [busy,setBusy] = useState(false)
   const [formError,setFormError] = useState('')
@@ -106,13 +108,17 @@ export default function Agents() {
   const current=messages.find(m=>m.id===opened) || null
   const actionable=Boolean(current && ACTIVE.includes(current.status))
   const needsIdentity=current?.action_code==='confirmer_identite'
+  const needsExcelImport=current?.action_code==='preparer_invitations_excel'
   const canSend=actionable&&!busy&&(
     decision==='reporter'||decision==='refuser'||
-    ((decision==='approuver'||(decision==='modifier'&&instruction.trim().length>0))&&(!needsIdentity||Boolean(identity)))
+    ((decision==='approuver'||(decision==='modifier'&&instruction.trim().length>0))&&(!needsIdentity||Boolean(identity))&&(!needsExcelImport||Boolean(formationId)))
   )
 
   function openMessage(message) {
-    setOpened(message.id);setFormError('');setDecision('approuver');setInstruction('');setIdentity('')
+    setOpened(message.id);setFormError('');setDecision('approuver');setInstruction('');setIdentity('');setFormationId('')
+    if(message.action_code==='preparer_invitations_excel' && !isAgentInboxPreview){
+      agentInbox.formations().then(setFormations).catch(()=>setFormError('Impossible de charger les formations.'))
+    }
   }
   function localUpdate(next) {
     setMessages(prev=>prev.map(m=>m.id===next.id?next:m))
@@ -134,6 +140,7 @@ export default function Agents() {
     if(!current||!canSend)return
     const payload={decision,instruction:instruction.trim()}
     if(needsIdentity&&['approuver','modifier'].includes(decision))payload.selected_identity_id=Number(identity)
+    if(needsExcelImport&&['approuver','modifier'].includes(decision))payload.id_formation=Number(formationId)
     const next=await postAction(current.id,'decision',payload,
       decision==='refuser'?'Proposition refusée.':decision==='reporter'?'Message reporté.':isAgentInboxPreview?'Décision conservée localement, sans transmission à un agent.':'Décision enregistrée dans la boîte des agents.')
     if(next)setOpened(null)
@@ -204,6 +211,20 @@ export default function Agents() {
         <div className="ai-case-top"><div><h2>{current.subject}</h2><p>{current.agent_label} · {current.sender||'Source interne'} · {shortDate(current.created_at)}</p></div><StatusPill status={current.status}/></div>
         <div className="ai-case-sections">
           <section><SectionTitle index="1">Message reçu</SectionTitle><div className="ai-case-block">{current.body}</div></section>
+          {Array.isArray(current.context?.documents_excel)&&current.context.documents_excel.length>0&&<section className="ai-documents-section">
+            <h3 className="ai-documents-title">Fichiers Excel reçus — analyse sans import</h3>
+            {current.context.documents_excel.map((doc,i)=><div className="ai-document-card" key={`${doc.fichier}-${i}`}>
+              <strong>{doc.fichier}</strong>
+              <p>{doc.lignes_examinees||0} ligne(s) examinée(s) · {doc.statut==='pret_pour_verification'?'Structure lisible, à vérifier':'Vérification requise'}</p>
+              {Array.isArray(doc.colonnes_reconnues)&&<p>Colonnes reconnues : {doc.colonnes_reconnues.join(', ')||'aucune'}</p>}
+              {Array.isArray(doc.erreurs)&&doc.erreurs.length>0&&<ul>{doc.erreurs.map((warning,j)=><li key={j}>{warning}</li>)}</ul>}
+              {Array.isArray(doc.apercu)&&doc.apercu.length>0&&<details><summary>Aperçu des premières lignes ({doc.apercu.length})</summary>
+                <div className="ai-document-table-wrap"><table className="ai-document-table"><thead><tr>{Object.keys(doc.apercu[0]).map(k=><th key={k}>{k}</th>)}</tr></thead>
+                  <tbody>{doc.apercu.map((row,j)=><tr key={j}>{Object.keys(doc.apercu[0]).map(k=><td key={k}>{row[k]||'—'}</td>)}</tr>)}</tbody></table></div>
+              </details>}
+              <small>Lecture seule à cette étape. L’approbation ne constitue pas une preuve d’envoi.</small>
+            </div>)}
+          </section>}
           <section><SectionTitle index="2">Analyse de l’agent IA</SectionTitle><p className="ai-analysis">{current.analysis||'L’agent n’a pas fourni d’analyse.'}</p></section>
           <section><SectionTitle index="3">Action proposée par l’agent IA</SectionTitle><div className="ai-proposal"><div className="ai-proposal-head"><Sparkles size={18}/><strong>Proposition de l’agent</strong></div><p>{current.proposed_action}</p>
             {needsIdentity&&<><p className="ai-secondary-label">Identité à confirmer</p><CandidateList message={current} selection={identity} onChange={setIdentity} namePrefix="message-candidates"/></>}
@@ -213,6 +234,17 @@ export default function Agents() {
               <div className="ai-decisions" role="radiogroup" aria-label="Décision de l’administrateur">
                 {[['approuver','Approuver l’action proposée'],['modifier','Modifier l’instruction'],['refuser','Refuser la proposition']].map(([value,label])=><label key={value} className={`ai-decision-option ${decision===value?'selected':''}`}><input type="radio" name="ai-decision" checked={decision===value} onChange={()=>{setDecision(value);if(value==='modifier'&&!instruction)setInstruction(current.proposed_action)}}/>{label}</label>)}
               </div>
+              {current.action_code==='verifier_document' && Array.isArray(current.context?.documents_excel) && current.context.documents_excel.length>0 && <p className="ai-form-error">
+                Ce fichier ne peut pas être importé automatiquement (anomalies ou ancien message). Renvoyez un nouvel e-mail avec un Excel corrigé pour activer la validation des inscriptions.
+              </p>}
+              {needsExcelImport && ['approuver','modifier'].includes(decision) && <label className="ai-instruction-label">
+                Formation destinataire des inscriptions (validation obligatoire) *
+                <select className="control" value={formationId} onChange={e=>setFormationId(e.target.value)} required>
+                  <option value="">Sélectionner une formation existante</option>
+                  {formations.map(f=><option key={f.id_formation} value={f.id_formation}>{f.nom_formation} (n° {f.id_formation})</option>)}
+                </select>
+                <small>Les dates et créneaux de chaque ligne doivent correspondre aux sessions de cette formation. L'approbation met le travail en attente ; l'envoi exige un service d'exécution distinct.</small>
+              </label>}
               {['modifier','refuser'].includes(decision)&&<label className="ai-instruction-label">{decision==='modifier'?'Nouvelle instruction pour l’agent *':'Motif du refus (facultatif)'}
                 <textarea className="control" value={instruction} onChange={e=>setInstruction(e.target.value)} rows={3} maxLength={4000} placeholder={decision==='modifier'?'Décris précisément l’action souhaitée…':'Motif du refus…'}/>
               </label>}

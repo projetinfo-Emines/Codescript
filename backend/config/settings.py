@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'django_filters',
     'formations',
+    'agent_inbox',
     'drf_spectacular',
     'rest_framework_simplejwt.token_blacklist',
 ]
@@ -198,3 +199,5 @@ SPECTACULAR_SETTINGS = {
         'rest_framework.authentication.SessionAuthentication',
     ],
 }
+# Secret distinct du JWT admin : requis pour les processus agents.
+AGENT_INBOX_API_KEY = os.getenv("AGENT_INBOX_API_KEY", "")

@@ -113,6 +113,11 @@ function applyLocal(id,operation,payload={}) {
 
 /** Common interface for React, regardless of future storage implementation. */
 export const agentInbox = {
+  async formations() {
+    if(isAgentInboxPreview)return []
+    const {data}=await api.get('agent-inbox/formations/')
+    return Array.isArray(data)?data:[]
+  },
   async messages() {
     if(isAgentInboxPreview)return wait(read())
     const {data}=await api.get('agent-inbox/messages/')

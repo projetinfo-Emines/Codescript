@@ -18,6 +18,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
 
     path('api/', include('formations.urls')),
+    path('api/agent-inbox/', include('agent_inbox.urls')),
 
     # Authentification JWT
 
