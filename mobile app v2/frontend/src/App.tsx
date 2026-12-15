@@ -20,6 +20,7 @@ import {
   type SheetRecognizedRow,
   type SheetUnmatchedRow,
   type TargetField,
+  type VisionDecision,
   type UserInfo,
 } from '@/api/client';
 import {
@@ -1261,19 +1262,15 @@ function ScanResults({
     initialScan.recognized,
   );
   const [unmatchedRows, setUnmatchedRows] = useState<SheetUnmatchedRow[]>(initialScan.unmatched);
-
-  // CRITICAL: Only auto-select reliable, signed, non-uncertain, non-recent rows!
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(
-    () =>
-      new Set(
-        initialScan.recognized
-          .filter(
-            (r) =>
-              r.auto_selectable ?? (r.is_signed && !r.uncertain && !r.recently_marked),
-          )
-          .map((r) => r.id_participant),
-      ),
+  // Toujours verifier les signatures manuellement, meme si l'OCR les detecte.
+  const [verifiedSignatureIds, setVerifiedSignatureIds] = useState<Set<number>>(
+    () => new Set<number>(),
   );
+  const [ignoredRowsCount, setIgnoredRowsCount] = useState(0);
+  const [waitingVision, setWaitingVision] = useState(initialScan.vision_pending_count);
+  // Aucun pointage preselectionne : l'operateur doit verifier la signature
+  // puis cocher explicitement la presence sur la fiche.
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [showAllRecognized, setShowAllRecognized] = useState(false);
 
   const [assocIndex, setAssocIndex] = useState<number | null>(null);
@@ -1283,6 +1280,9 @@ function ScanResults({
 
   const [committing, setCommitting] = useState(false);
   const [cooldownBlocked, setCooldownBlocked] = useState(false);
+  const [loadingVision, setLoadingVision] = useState(false);
+  const [visionMessage, setVisionMessage] = useState<string | null>(null);
+  const [appliedVisionIds, setAppliedVisionIds] = useState<Set<number>>(new Set());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const uncertainRecognized = useMemo(
@@ -1298,6 +1298,16 @@ function ScanResults({
   }, [filter, recognizedRows, uncertainRecognized, showAllRecognized]);
 
   function toggleParticipant(id: number) {
+    // L'agent de terrain ne peut pas contourner la validation de l'administrateur.
+    if (recognizedRows.some((row) => row.id_participant === id && row.uncertain)) {
+      setVisionMessage('Cette identité doit d’abord être confirmée par l’administrateur.');
+      return;
+    }
+    if (!verifiedSignatureIds.has(id)) {
+      setErrorMsg('Vérifiez la signature sur la fiche et confirmez sa présence avant de cocher ce participant.');
+      return;
+    }
+    setErrorMsg(null);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -1306,8 +1316,22 @@ function ScanResults({
     });
   }
 
+  function confirmSignature(id: number) {
+    setVerifiedSignatureIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+        setSelectedIds((selected) => {const copy = new Set(selected); copy.delete(id); return copy;});
+      } else {next.add(id);}
+      return next;
+    });
+  }
+
   async function handleCommit(force = false) {
-    const ids = Array.from(selectedIds);
+    const ids = Array.from(selectedIds).filter((id) =>
+      verifiedSignatureIds.has(id) &&
+      !recognizedRows.some((row) => row.id_participant === id && row.uncertain),
+    );
     if (ids.length === 0) {
       setErrorMsg('Sélectionnez au moins un participant à valider.');
       return;
@@ -1317,6 +1341,7 @@ function ScanResults({
     setCooldownBlocked(false);
     try {
       const res = await api.commitSheet({
+        scan_id: initialScan.vision_pending_count > 0 ? initialScan.scan_id : undefined,
         id_formation: initialScan.id_formation,
         target_field: initialScan.target_field,
         participant_ids: ids,
@@ -1335,6 +1360,92 @@ function ScanResults({
     }
   }
 
+  async function refreshVisionDecisions() {
+    if (!initialScan.scan_id) return;
+    setLoadingVision(true);
+    setVisionMessage(null);
+    try {
+      const response = await api.getVisionDecisions({
+        scan_id: initialScan.scan_id,
+        id_formation: initialScan.id_formation,
+        target_field: initialScan.target_field,
+      });
+      const discarded = response.decisions.filter(
+        (row) => row.ignored && !appliedVisionIds.has(row.message_id),
+      );
+      const approvals = response.decisions.filter(
+        (row): row is VisionDecision & { selected_identity_id: number } =>
+          row.selected_identity_id !== null && !appliedVisionIds.has(row.message_id),
+      );
+      if (approvals.length || discarded.length) {
+        const originalUncertain = initialScan.recognized.filter((row) => row.uncertain);
+        const updatedIds = new Set(appliedVisionIds);
+        for (const decision of discarded) {
+          const original = decision.source_type === 'recognized'
+            ? originalUncertain[decision.row_index]
+            : initialScan.unmatched[decision.row_index];
+          if (!original) continue;
+          updatedIds.add(decision.message_id);
+          if (decision.source_type === 'recognized') {
+            setRecognizedRows((prev) => prev.filter((r) => r.extracted_text !== original.extracted_text));
+            setSelectedIds((prev) => {const next=new Set(prev);next.delete((original as SheetRecognizedRow).id_participant);return next;});
+          } else {
+            setUnmatchedRows((prev) => prev.filter((r) => r.extracted_text !== original.extracted_text));
+          }
+        }
+        setIgnoredRowsCount((n) => n + discarded.length);
+        for (const decision of approvals) {
+          const candidate = initialScan.all_participants.find(
+            (person) => person.id_participant === decision.selected_identity_id,
+          );
+          const original = decision.source_type === 'recognized'
+            ? originalUncertain[decision.row_index]
+            : initialScan.unmatched[decision.row_index];
+          if (!candidate || !original) continue;
+          updatedIds.add(decision.message_id);
+          const scannedName = original.extracted_text;
+          setRecognizedRows((previous) => {
+            const index = previous.findIndex(
+              (row) => row.uncertain && row.extracted_text === scannedName,
+            );
+            const previousScore = index >= 0 ? previous[index].match_score : original.match_score;
+            const remaining = index < 0 ? previous : previous.filter((_, i) => i !== index);
+            if (remaining.some((row) => row.id_participant === candidate.id_participant)) {
+              return remaining;
+            }
+            return [...remaining, {
+              id_participant: candidate.id_participant,
+              nom_complet: candidate.nom_complet,
+              matricule: candidate.matricule,
+              entreprise_nom: candidate.entreprise_nom,
+              extracted_text: scannedName,
+              is_signed: decision.is_signed,
+              match_score: previousScore,
+              uncertain: false,
+              inscribed_in_formation: false,
+              already_marked: false,
+              recently_marked: false,
+            }];
+          });
+          setUnmatchedRows((previous) => {
+            const index = previous.findIndex((row) => row.extracted_text === scannedName);
+            return index < 0 ? previous : previous.filter((_, i) => i !== index);
+          });
+        }
+        setAppliedVisionIds(updatedIds);
+      }
+      setWaitingVision(response.waiting);
+      setVisionMessage(
+        `${approvals.length} confirmation(s) récupérée(s), ${discarded.length} ligne(s) ignorée(s) · ${response.waiting} cas encore en attente. ` +
+        'Vérifiez les noms cochés avant le pointage.',
+      );
+    } catch (error) {
+      setVisionMessage(error instanceof Error ? error.message : 'Liaison administrateur indisponible.');
+    } finally {
+      setLoadingVision(false);
+    }
+  }
+
   const filteredCandidates = useMemo(() => {
     const q = searchParticipant.trim().toLowerCase();
     return initialScan.all_participants.filter(
@@ -1346,6 +1457,13 @@ function ScanResults({
   }, [initialScan.all_participants, searchParticipant]);
 
   function associateUnmatchedRow(rowIndex: number, participantId: number) {
+    // Tant que cette analyse est geree par le pont Django, seul l'administrateur
+    // peut confirmer l'identite. Ne pas permettre une association locale parallele.
+    if (initialScan.vision_pending_count > 0) {
+      setVisionMessage('La confirmation de cette identité doit venir de la page Agents IA.');
+      setAssocIndex(null);
+      return;
+    }
     const candidate = initialScan.all_participants.find((p) => p.id_participant === participantId);
     const row = unmatchedRows[rowIndex];
     if (!candidate || !row) return;
@@ -1372,7 +1490,7 @@ function ScanResults({
         },
       ];
     });
-    setSelectedIds((prev) => new Set(prev).add(candidate.id_participant));
+    // Une association manuelle ne suffit jamais a verifier une signature.
     setUnmatchedRows((prev) => prev.filter((_, idx) => idx !== rowIndex));
     setAssocIndex(null);
     setSearchParticipant('');
@@ -1465,6 +1583,7 @@ function ScanResults({
               <b>{reviewCount}</b> À vérifier
             </span>
           </div>
+          {ignoredRowsCount > 0 && <small>{ignoredRowsCount} fausse(s) ligne(s) OCR ignorée(s) après décision administrateur.</small>}
         </article>
 
         {reviewCount > 0 && (
@@ -1497,6 +1616,28 @@ function ScanResults({
                 Forcer le pointage malgré le délai
               </Button>
             )}
+          </div>
+        )}
+
+        {initialScan.vision_pending_count > 0 && (
+          <div className="warning" style={{ marginTop: 12, flexDirection: 'column', alignItems: 'stretch' }}>
+            <strong>Agent Vision — {waitingVision} identité(s) encore à vérifier</strong>
+            <small>
+              {initialScan.vision_status === 'transmis'
+                ? 'Demandes transmises à l’administrateur. Les identités incertaines ne sont pas cochées.'
+                : `Liaison non confirmée : ${initialScan.vision_detail || initialScan.vision_status}`}
+            </small>
+            {initialScan.vision_status === 'transmis' && (
+              <button
+                type="button"
+                className="btn"
+                disabled={loadingVision}
+                onClick={() => void refreshVisionDecisions()}
+              >
+                {loadingVision ? 'Vérification en cours...' : 'Récupérer les décisions de l’administrateur'}
+              </button>
+            )}
+            {visionMessage && <small>{visionMessage}</small>}
           </div>
         )}
 
@@ -1542,47 +1683,51 @@ function ScanResults({
                 displayedRecognized.map((row) => {
                   const isChecked = selectedIds.has(row.id_participant);
                   return (
-                    <button
-                      type="button"
-                      className={row.uncertain ? 'recognized-row is-uncertain' : 'recognized-row'}
-                      key={row.id_participant}
-                      onClick={() => toggleParticipant(row.id_participant)}
-                    >
-                      <span className="scan-avatar">{getInitials(row.nom_complet)}</span>
-                      <div className="scan-person">
-                        <strong>{row.nom_complet}</strong>
-                        <small>
-                          {row.matricule || 'Sans matricule'}
-                          {row.entreprise_nom ? ` · ${row.entreprise_nom}` : ''} · Match{' '}
-                          {Math.round(row.match_score)}%
-                          {typeof row.ocr_confidence === 'number'
-                            ? ` · OCR ${Math.round(row.ocr_confidence * 100)}%`
-                            : ''}
-                          {row.recently_marked ? ' · Récent' : ''}
-                        </small>
-                        {row.uncertain && (
-                          <span className="uncertainty-note">
-                            {row.uncertainty_reason || 'Résultat OCR incertain — confirmez manuellement'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="registered">
-                        <span className={row.is_signed && !row.uncertain ? '' : 'unsigned'}>
-                          {row.uncertain ? (
-                            'À vérifier'
-                          ) : row.is_signed ? (
-                            <>
-                              <Icon name="check" size={11} /> Signé
-                            </>
-                          ) : (
-                            'Non signé'
+                    <div className="review-person-row" key={row.id_participant}>
+                      <button
+                        type="button"
+                        className={row.uncertain ? 'recognized-row is-uncertain' : 'recognized-row'}
+                        onClick={() => toggleParticipant(row.id_participant)}
+                        disabled={row.uncertain}
+                        aria-pressed={isChecked}
+                      >
+                        <span className="scan-avatar">{getInitials(row.nom_complet)}</span>
+                        <div className="scan-person">
+                          <strong>{row.nom_complet}</strong>
+                          <small>
+                            {row.matricule || 'Sans matricule'}
+                            {row.entreprise_nom ? ` · ${row.entreprise_nom}` : ''} · Match{' '}
+                            {Math.round(row.match_score)}%
+                            {typeof row.ocr_confidence === 'number'
+                              ? ` · OCR ${Math.round(row.ocr_confidence * 100)}%`
+                              : ''}
+                            {row.recently_marked ? ' · Récent' : ''}
+                          </small>
+                          {row.uncertain && (
+                            <span className="uncertainty-note">
+                              {row.uncertainty_reason || 'Validation administrateur requise'}
+                            </span>
                           )}
-                        </span>
-                        <i className={isChecked ? '' : 'off'}>
-                          <Icon name="check" size={13} />
-                        </i>
-                      </div>
-                    </button>
+                        </div>
+                        <div className="registered">
+                          <span className={verifiedSignatureIds.has(row.id_participant) ? '' : 'unsigned'}>
+                            {verifiedSignatureIds.has(row.id_participant)
+                              ? 'Signature vérifiée'
+                              : 'Signature à vérifier'}
+                          </span>
+                          <i className={isChecked ? '' : 'off'}><Icon name="check" size={13} /></i>
+                        </div>
+                      </button>
+                      <label className="review-signature-check">
+                        <input
+                          type="checkbox"
+                          checked={verifiedSignatureIds.has(row.id_participant)}
+                          onChange={() => confirmSignature(row.id_participant)}
+                          disabled={row.uncertain}
+                        />
+                        Signature présente (vérifiée sur la fiche)
+                      </label>
+                    </div>
                   );
                 })
               ) : (
@@ -1614,7 +1759,7 @@ function ScanResults({
               <Icon name="alert" size={18} />
               <div>
                 <strong>Cas ambigus ou non reconnus</strong>
-                <small>Choisissez le bon participant ou signalez le cas à la page Agents IA</small>
+                <small>Les identités incertaines sont confirmées sur Agents IA. Une fausse ligne OCR peut y être ignorée.</small>
               </div>
               <span>{unmatchedRows.length}</span>
             </div>
@@ -1650,6 +1795,7 @@ function ScanResults({
                             type="button"
                             key={cand.id_participant}
                             className="candidate-chip"
+                            disabled={initialScan.vision_pending_count > 0}
                             onClick={() => associateUnmatchedRow(index, cand.id_participant)}
                           >
                             {cand.nom_complet} ({Math.round(cand.match_score)}%)
@@ -1662,6 +1808,7 @@ function ScanResults({
                       <button
                         type="button"
                         className="anomaly-btn"
+                        disabled={initialScan.vision_pending_count > 0}
                         onClick={() => setAssocIndex(index)}
                       >
                         Associer / Chercher
@@ -1669,7 +1816,7 @@ function ScanResults({
                       <button
                         type="button"
                         className={`anomaly-btn ${isReported ? 'sent' : 'secondary'}`}
-                        disabled={isSending || isReported}
+                        disabled={isSending || isReported || initialScan.vision_status === 'transmis'}
                         onClick={() => void handleEscalateToAdmin(item, rowKey)}
                       >
                         {isReported
@@ -1731,6 +1878,7 @@ function ScanResults({
                   type="button"
                   key={p.id_participant}
                   className="candidate-modal-item"
+                  disabled={initialScan.vision_pending_count > 0}
                   onClick={() => associateUnmatchedRow(assocIndex, p.id_participant)}
                 >
                   <div>

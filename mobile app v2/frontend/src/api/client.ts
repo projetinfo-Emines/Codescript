@@ -240,7 +240,29 @@ export interface SheetUnmatchedRow {
   reason: string;
 }
 
+export interface VisionDecision {
+  message_id: number;
+  status: string;
+  source_type: 'recognized' | 'unmatched';
+  row_index: number;
+  detected_name: string;
+  selected_identity_id: number | null;
+  ignored: boolean;
+  is_signed: boolean;
+}
+
+export interface VisionDecisionsResponse {
+  scan_id: string;
+  waiting: number;
+  decisions: VisionDecision[];
+}
+
 export interface ScanSheetResponse {
+  scan_id: string;
+  vision_status: string;
+  vision_pending_count: number;
+  vision_message_ids: number[];
+  vision_detail: string | null;
   id_formation: number;
   nom_formation: string;
   target_field: TargetField;
@@ -514,7 +536,19 @@ export const api = {
     });
   },
 
+  getVisionDecisions(payload: {
+    scan_id: string;
+    id_formation: number;
+    target_field: TargetField;
+  }): Promise<VisionDecisionsResponse> {
+    return apiRequest<VisionDecisionsResponse>('/pointages/vision-decisions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   commitSheet(payload: {
+    scan_id?: string;
     id_formation: number;
     target_field: TargetField;
     participant_ids: number[];

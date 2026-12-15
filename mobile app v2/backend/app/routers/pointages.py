@@ -1,6 +1,8 @@
 """Attendance Sheet OCR routes for FORMATEUR (session only) and RESTAU (resto only) roles."""
 
 from typing import Dict, List, Optional
+from uuid import uuid4
+import asyncio
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -17,10 +19,14 @@ from app.schemas import (
     ScanSheetResponse,
     SheetRecognizedRow,
     SheetUnmatchedRow,
+    VisionDecisionsRequest,
 )
 from app.services.agent_messages import agent_message_buffer, build_sheet_agent_messages
 from app.services.cooldown import cooldown_store
 from app.services.ocr_agent import OcrServiceError, extract_handwritten_attendance
+from app.services.vision_inbox import (
+    VisionBridgeError, publish_scan, fetch_decisions, complete_decisions,
+)
 
 
 router = APIRouter(
@@ -165,9 +171,14 @@ async def scan_sheet(
             detail=str(exc),
         ) from exc
 
+    scan_id = uuid4().hex
     recognized_raw = ocr_output.get("recognized", [])
     unmatched_raw = ocr_output.get("unmatched", [])
+    rows_recognized = [SheetRecognizedRow(**row) for row in recognized_raw]
+    rows_unmatched = [SheetUnmatchedRow(**row) for row in unmatched_raw]
 
+    # File temporaire conservee pour compatibilite avec l'API du collegue.
+    # La validation administrateur utilise uniquement le pont Django persistant.
     agent_messages = build_sheet_agent_messages(
         recognized=recognized_raw,
         unmatched=unmatched_raw,
@@ -182,28 +193,50 @@ async def scan_sheet(
         agent_message_buffer.extend(agent_messages)
 
     uncertain_count = ocr_output.get(
-        "uncertain_count",
-        sum(1 for row in recognized_raw if row.get("uncertain")),
+        "uncertain_count", sum(1 for row in recognized_raw if row.get("uncertain"))
     )
     ambiguous_count = ocr_output.get(
         "ambiguous_count",
         sum(1 for row in unmatched_raw if row.get("issue_type") == "ambiguous_name"),
     )
-
-    return ScanSheetResponse(
+    result = ScanSheetResponse(
+        scan_id=scan_id,
         id_formation=formation.id_formation,
         nom_formation=formation.nom_formation,
         target_field=effective_target,
         total_detected=ocr_output["total_detected"],
-        recognized_count=len(recognized_raw),
-        unmatched_count=len(unmatched_raw),
+        recognized_count=len(rows_recognized),
+        unmatched_count=len(rows_unmatched),
         uncertain_count=uncertain_count,
         ambiguous_count=ambiguous_count,
-        recognized=[SheetRecognizedRow(**row) for row in recognized_raw],
-        unmatched=[SheetUnmatchedRow(**row) for row in unmatched_raw],
+        recognized=rows_recognized,
+        unmatched=rows_unmatched,
         all_participants=all_participants_out,
         agent_messages=agent_messages,
     )
+    cases_count = sum(row.uncertain for row in rows_recognized) + len(rows_unmatched)
+    result.vision_pending_count = cases_count
+    if cases_count:
+        try:
+            response = await asyncio.to_thread(publish_scan, result.model_dump())
+            result.vision_status = response['status']
+            result.vision_message_ids = response.get('pending_ids', [])
+        except VisionBridgeError as exc:
+            result.vision_status = 'erreur'
+            result.vision_detail = str(exc)
+    return result
+
+
+@router.post("/vision-decisions")
+def vision_decisions(
+    payload: VisionDecisionsRequest,
+    current_user: Utilisateur = Depends(require_roles("FORMATEUR", "RESTAU")),
+):
+    effective_target = _resolve_target_field(current_user, payload.target_field)
+    try:
+        return fetch_decisions(payload.scan_id, payload.id_formation, effective_target)
+    except VisionBridgeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/commit-sheet", response_model=CommitSheetResponse)
@@ -309,6 +342,16 @@ def commit_sheet(
 
     db.commit()
 
+    vision_note = ""
+    if payload.scan_id and committed_ids:
+        try:
+            ack = complete_decisions(payload.scan_id, payload.id_formation,
+                                     effective_target, committed_ids)
+            if ack.get('resolved'):
+                vision_note = f" {ack['resolved']} validation(s) Vision clôturée(s)."
+        except VisionBridgeError:
+            vision_note = " Attention : pointage validé, accusé Vision non transmis."
+
     for pid in committed_ids:
         cooldown_store.mark_committed(pid, payload.id_formation, effective_target)
 
@@ -338,7 +381,7 @@ def commit_sheet(
     ]
 
     label = "Salle (Session)" if effective_target == "session" else "Restaurant"
-    msg = f"{len(committed_ids)} pointage(s) {label} enregistré(s)."
+    msg = f"{len(committed_ids)} pointage(s) {label} enregistré(s)." + vision_note
     if skipped_cooldown:
         msg += f" {len(skipped_cooldown)} ignoré(s) (délai anti-doublon 5 min)."
 

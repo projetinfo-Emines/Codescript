@@ -2144,3 +2144,11 @@ dd {
     grid-template-columns: 1fr;
   }
 }
+
+/* Validation humaine des signatures, ajoutee au nouveau style mobile. */
+.review-person-row { border-radius: 16px; overflow: hidden; background: white; margin-bottom: 8px; }
+.review-person-row .recognized-row { width: 100%; margin-bottom: 0; }
+.review-person-row .recognized-row:disabled { opacity: .85; cursor: not-allowed; }
+.review-signature-check { display:flex; gap:9px; padding: 6px 12px 11px 60px; align-items:center; font-size:12px; color:var(--muted); cursor:pointer; }
+.review-signature-check input { width:17px; height:17px; flex-shrink:0; accent-color:var(--accent); }
+.review-signature-check input:disabled { cursor:not-allowed; }
