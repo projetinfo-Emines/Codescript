@@ -9,7 +9,7 @@ import logging
 import math
 import time
 import unicodedata
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -22,6 +22,34 @@ from app.config import settings
 
 
 logger = logging.getLogger(__name__)
+
+
+# Reliability & ambiguity thresholds (kept conservative so uncertain OCR is never auto-trusted)
+BADGE_CONFIDENCE_THRESHOLD = 0.75
+BADGE_POSSIBLE_MATCH_THRESHOLD = 72.0
+SHEET_MATCH_THRESHOLD = 78.0
+SHEET_RELIABLE_SCORE_THRESHOLD = 88.0
+SHEET_RELIABLE_CONFIDENCE_THRESHOLD = 0.75
+AMBIGUITY_MARGIN = 8.0
+AMBIGUITY_SECOND_MIN_SCORE = 70.0
+PARTIAL_CANDIDATE_THRESHOLD = 50.0
+
+_HEADER_NOISE = {
+    "nom",
+    "nom complet",
+    "nom et prenom",
+    "prenom",
+    "prenom nom",
+    "matricule",
+    "signature",
+    "emargement",
+    "participant",
+    "participants",
+    "entreprise",
+    "organisme",
+    "emines",
+    "um6p",
+}
 
 
 class OcrServiceError(RuntimeError):
@@ -90,6 +118,13 @@ def _normalize_text(text: str) -> str:
 
 def _normalize_matricule(value: Optional[str]) -> str:
     return "".join((value or "").strip().upper().split())
+
+
+def _is_header_noise(text: str) -> bool:
+    norm = _normalize_text(text)
+    if not norm or len(norm) <= 1:
+        return True
+    return norm in _HEADER_NOISE
 
 
 def _load_oriented_bgr(image_bytes: bytes) -> np.ndarray:
@@ -222,7 +257,7 @@ def extract_badge_info(image_bytes: bytes) -> BadgeExtractionSchema:
         "- matricule : le code ou numéro de badge exact (ex: OCP-4821, JESA-1092, NEW-9901). Conserve les tirets et majuscules exactement.\n"
         "- nom_complet : le prénom et nom complet du titulaire du badge.\n"
         "- entreprise : le nom de l'entreprise ou organisme affiché sur le badge (ou null si absent).\n"
-        "- confidence : score de confiance entre 0.0 et 1.0.\n"
+        "- confidence : score de confiance entre 0.0 et 1.0 (sois honnête si le texte est flou, coupé ou incertain).\n"
         "Ne devine pas un matricule inexistant ; lis fidèlement les caractères visibles."
     )
 
@@ -235,55 +270,414 @@ def extract_badge_info(image_bytes: bytes) -> BadgeExtractionSchema:
     return result
 
 
+def evaluate_badge_match(
+    ocr_result: BadgeExtractionSchema,
+    candidates: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Match extracted badge OCR against DB participants and assess OCR reliability.
+
+    Never auto-accepts fuzzy name matches as exact DB hits; exposes `possible_matches`
+    and `ocr_uncertain` so the Security agent must verify uncertain or near-duplicate reads.
+    """
+    mat_norm = _normalize_matricule(ocr_result.matricule)
+    name_norm = _normalize_text(ocr_result.nom_complet)
+
+    exact_match: Optional[Dict[str, Any]] = None
+    if mat_norm:
+        for cand in candidates:
+            if _normalize_matricule(cand.get("matricule")) == mat_norm:
+                exact_match = cand
+                break
+
+    possible_matches: List[Dict[str, Any]] = []
+    if exact_match is None:
+        scored: List[Tuple[float, Dict[str, Any]]] = []
+        for cand in candidates:
+            score = 0.0
+            if name_norm:
+                score = max(
+                    score,
+                    float(fuzz.token_sort_ratio(name_norm, _normalize_text(cand["nom_complet"]))),
+                )
+            cand_mat = _normalize_matricule(cand.get("matricule"))
+            if mat_norm and cand_mat:
+                mat_score = float(fuzz.ratio(mat_norm, cand_mat))
+                if mat_score >= 80.0:
+                    score = max(score, mat_score)
+            if score >= BADGE_POSSIBLE_MATCH_THRESHOLD:
+                scored.append((round(score, 1), cand))
+
+        scored.sort(key=lambda item: (-item[0], item[1]["nom_complet"].lower()))
+        for score, cand in scored[:3]:
+            possible_matches.append(
+                {
+                    "id_participant": cand["id_participant"],
+                    "nom_complet": cand["nom_complet"],
+                    "matricule": cand.get("matricule"),
+                    "email": cand.get("email"),
+                    "entreprise_nom": cand.get("entreprise_nom"),
+                    "match_score": score,
+                    "inscribed_in_formation": False,
+                }
+            )
+
+    reasons: List[str] = []
+    if not mat_norm and not name_norm:
+        reasons.append("Aucune information lisible extraite du badge")
+    elif not mat_norm:
+        reasons.append("Matricule non détecté sur le badge")
+    elif not name_norm and exact_match is None:
+        reasons.append("Nom complet non détecté sur le badge")
+
+    if ocr_result.confidence < BADGE_CONFIDENCE_THRESHOLD:
+        reasons.append(
+            f"Confiance OCR faible ({round(ocr_result.confidence * 100)}%) — vérification manuelle requise"
+        )
+
+    if exact_match is not None and name_norm:
+        name_consistency = float(
+            fuzz.token_sort_ratio(name_norm, _normalize_text(exact_match["nom_complet"]))
+        )
+        if name_consistency < 70.0:
+            reasons.append(
+                f"Écart entre le nom lu (« {ocr_result.nom_complet} ») et l'annuaire (« {exact_match['nom_complet']} »)"
+            )
+
+    if exact_match is None and possible_matches:
+        top_names = ", ".join(
+            f"{m['nom_complet']} ({round(m['match_score'])}%)" for m in possible_matches[:2]
+        )
+        reasons.append(
+            f"Participant(s) proche(s) déjà présent(s) en base : {top_names} — vérifiez avant de créer un doublon"
+        )
+
+    return {
+        "exact_match": exact_match,
+        "possible_matches": possible_matches,
+        "ocr_uncertain": bool(reasons),
+        "uncertainty_reason": " · ".join(reasons) if reasons else None,
+    }
+
+
+def _to_candidate_info(cand: Dict[str, Any], score: float) -> Dict[str, Any]:
+    return {
+        "id_participant": cand["id_participant"],
+        "nom_complet": cand["nom_complet"],
+        "matricule": cand.get("matricule"),
+        "email": cand.get("email"),
+        "entreprise_nom": cand.get("entreprise_nom"),
+        "match_score": round(score, 1),
+        "inscribed_in_formation": bool(cand.get("inscribed_in_formation")),
+    }
+
+
 def _match_row_to_candidates(
     row: SheetRowSchema,
     candidates: List[Dict[str, Any]],
-) -> tuple[Optional[Dict[str, Any]], float]:
-    """Match an extracted sheet row against candidate DB participants via RapidFuzz."""
+) -> Dict[str, Any]:
+    """Score an extracted sheet row against all DB candidates and detect ambiguity.
+
+    Returns dict with keys:
+      - best_cand: Optional[dict]
+      - best_score: float
+      - exact_matricule: bool
+      - ambiguous: bool
+      - top_candidates: List[dict] (up to 3 AgentCandidateInfo-compatible dicts)
+    """
     by_id = {c["id_participant"]: c for c in candidates}
     row_mat = _normalize_matricule(row.extracted_matricule)
     row_name_norm = _normalize_text(row.extracted_text)
 
+    # 1. Exact matricule match uniquely disambiguates even when two names look alike
     if row_mat:
         for cand in candidates:
             cand_mat = _normalize_matricule(cand.get("matricule"))
             if cand_mat and cand_mat == row_mat:
-                return cand, 100.0
+                return {
+                    "best_cand": cand,
+                    "best_score": 100.0,
+                    "exact_matricule": True,
+                    "ambiguous": False,
+                    "top_candidates": [_to_candidate_info(cand, 100.0)],
+                }
 
-    best_cand: Optional[Dict[str, Any]] = None
-    best_score = 0.0
-
+    # 2. Compute RapidFuzz similarity across all candidates
+    scored: List[Tuple[float, Dict[str, Any]]] = []
     for cand in candidates:
         cand_name_norm = _normalize_text(cand["nom_complet"])
-        score = float(fuzz.token_sort_ratio(row_name_norm, cand_name_norm))
-        # Bonus check if extracted_text also embedded matricule
+        score = float(fuzz.token_sort_ratio(row_name_norm, cand_name_norm)) if row_name_norm else 0.0
+
+        # Check if matricule is embedded in extracted_text
         cand_mat = _normalize_matricule(cand.get("matricule"))
-        if cand_mat and cand_mat.lower() in row_name_norm:
+        embedded_mat = bool(cand_mat and cand_mat.lower() in row_name_norm)
+        if embedded_mat:
             score = max(score, 96.0)
-        if score > best_score:
-            best_score = score
-            best_cand = cand
 
-    # If the LLM selected a candidate id and fuzzy text supports it, verify consistency
-    if row.matched_participant_id in by_id and best_cand is not None:
-        llm_cand = by_id[row.matched_participant_id]
-        llm_score = float(
-            fuzz.token_sort_ratio(row_name_norm, _normalize_text(llm_cand["nom_complet"]))
+        scored.append((round(score, 1), cand))
+
+    scored.sort(
+        key=lambda item: (
+            -item[0],
+            not bool(item[1].get("inscribed_in_formation")),
+            item[1]["nom_complet"].lower(),
         )
-        if llm_score >= 78.0 and llm_score >= best_score - 3.0:
-            return llm_cand, round(llm_score, 1)
+    )
 
-    return best_cand, round(best_score, 1)
+    top_candidates = [
+        _to_candidate_info(cand, sc)
+        for sc, cand in scored[:3]
+        if sc >= PARTIAL_CANDIDATE_THRESHOLD
+    ]
+
+    if not scored:
+        return {
+            "best_cand": None,
+            "best_score": 0.0,
+            "exact_matricule": False,
+            "ambiguous": False,
+            "top_candidates": [],
+        }
+
+    best_score, best_cand = scored[0]
+
+    # 3. Detect ambiguity when two distinct participants have close scores
+    ambiguous = False
+    if len(scored) >= 2:
+        second_score, _second_cand = scored[1]
+        if (
+            best_score >= 65.0
+            and second_score >= AMBIGUITY_SECOND_MIN_SCORE
+            and (best_score - second_score) < AMBIGUITY_MARGIN
+        ):
+            ambiguous = True
+
+    # 4. If not ambiguous and the VLM suggested a candidate consistent with fuzzy text, verify it
+    if not ambiguous and row.matched_participant_id in by_id and best_cand is not None:
+        llm_cand = by_id[row.matched_participant_id]
+        llm_score = round(
+            float(fuzz.token_sort_ratio(row_name_norm, _normalize_text(llm_cand["nom_complet"]))),
+            1,
+        )
+        if llm_score >= SHEET_MATCH_THRESHOLD and llm_score >= best_score - 3.0:
+            best_cand = llm_cand
+            best_score = llm_score
+
+    return {
+        "best_cand": best_cand,
+        "best_score": best_score,
+        "exact_matricule": False,
+        "ambiguous": ambiguous,
+        "top_candidates": top_candidates,
+    }
+
+
+def _compute_row_uncertainty(
+    *,
+    match_score: float,
+    ocr_confidence: float,
+    is_signed: bool,
+    inscribed_in_formation: bool,
+    exact_matricule: bool = False,
+) -> Tuple[bool, Optional[str]]:
+    """Determine if a recognized row requires human verification before being trusted."""
+    reasons: List[str] = []
+    if match_score < SHEET_RELIABLE_SCORE_THRESHOLD:
+        reasons.append(f"Correspondance partielle ({round(match_score)}%)")
+    if ocr_confidence < SHEET_RELIABLE_CONFIDENCE_THRESHOLD and not exact_matricule:
+        reasons.append(f"Confiance OCR faible ({round(ocr_confidence * 100)}%)")
+    if not is_signed:
+        reasons.append("Signature absente ou incertaine")
+    if not inscribed_in_formation:
+        reasons.append("Participant non inscrit à cette formation")
+
+    return bool(reasons), (" · ".join(reasons) if reasons else None)
+
+
+def resolve_sheet_rows(
+    all_raw_rows: List[SheetRowSchema],
+    candidates: List[Dict[str, Any]],
+    match_threshold: float = SHEET_MATCH_THRESHOLD,
+) -> Dict[str, Any]:
+    """Match, disambiguate, deduplicate, and classify raw OCR sheet rows against DB candidates."""
+    matched_by_id: Dict[int, Dict[str, Any]] = {}
+    unmatched_items: List[Dict[str, Any]] = []
+
+    for row in all_raw_rows:
+        cleaned = " ".join((row.extracted_text or "").strip().split())
+        if not cleaned or _is_header_noise(cleaned):
+            continue
+
+        row_clean = row.model_copy(update={"extracted_text": cleaned})
+        match_info = _match_row_to_candidates(row_clean, candidates)
+        best_cand = match_info["best_cand"]
+        score = match_info["best_score"]
+        ambiguous = match_info["ambiguous"]
+        exact_matricule = match_info["exact_matricule"]
+        top_candidates = match_info["top_candidates"]
+
+        if best_cand is not None and score >= match_threshold and not ambiguous:
+            pid = best_cand["id_participant"]
+            inscribed = bool(best_cand.get("inscribed_in_formation"))
+            recently_marked = bool(best_cand.get("recently_marked"))
+            ocr_conf = round(float(row_clean.confidence), 3)
+
+            uncertain, uncertainty_reason = _compute_row_uncertainty(
+                match_score=score,
+                ocr_confidence=ocr_conf,
+                is_signed=row_clean.is_signed,
+                inscribed_in_formation=inscribed,
+                exact_matricule=exact_matricule,
+            )
+
+            existing = matched_by_id.get(pid)
+            if existing is None:
+                matched_by_id[pid] = {
+                    "id_participant": pid,
+                    "nom_complet": best_cand["nom_complet"],
+                    "matricule": best_cand.get("matricule"),
+                    "entreprise_nom": best_cand.get("entreprise_nom"),
+                    "extracted_text": cleaned,
+                    "is_signed": row_clean.is_signed,
+                    "match_score": score,
+                    "ocr_confidence": ocr_conf,
+                    "uncertain": uncertain,
+                    "uncertainty_reason": uncertainty_reason,
+                    "auto_selectable": (not uncertain) and row_clean.is_signed and (not recently_marked),
+                    "inscribed_in_formation": inscribed,
+                    "already_marked": bool(best_cand.get("already_marked")),
+                    "recently_marked": recently_marked,
+                    "_exact_matricule": exact_matricule,
+                }
+            else:
+                existing["is_signed"] = existing["is_signed"] or row_clean.is_signed
+                existing["ocr_confidence"] = max(existing["ocr_confidence"], ocr_conf)
+                existing["_exact_matricule"] = existing["_exact_matricule"] or exact_matricule
+                if score > existing["match_score"]:
+                    existing["match_score"] = score
+                    existing["extracted_text"] = cleaned
+                unc, unc_reason = _compute_row_uncertainty(
+                    match_score=existing["match_score"],
+                    ocr_confidence=existing["ocr_confidence"],
+                    is_signed=existing["is_signed"],
+                    inscribed_in_formation=existing["inscribed_in_formation"],
+                    exact_matricule=existing["_exact_matricule"],
+                )
+                existing["uncertain"] = unc
+                existing["uncertainty_reason"] = unc_reason
+                existing["auto_selectable"] = (
+                    (not unc) and existing["is_signed"] and (not existing["recently_marked"])
+                )
+        else:
+            # Ambiguous or below threshold -> NEVER auto-recognized; send to manual verification & Agents IA
+            row_norm = _normalize_text(cleaned)
+            duplicate_idx: Optional[int] = None
+            for idx, existing_u in enumerate(unmatched_items):
+                if fuzz.token_sort_ratio(row_norm, _normalize_text(existing_u["extracted_text"])) >= 82.0:
+                    duplicate_idx = idx
+                    break
+
+            if ambiguous and len(top_candidates) >= 2:
+                issue_type = "ambiguous_name"
+                c1, c2 = top_candidates[0], top_candidates[1]
+                reason = (
+                    f"Noms proches ambigus : {c1['nom_complet']} ({round(c1['match_score'])}%) / "
+                    f"{c2['nom_complet']} ({round(c2['match_score'])}%) — choix manuel requis"
+                )
+            elif best_cand is not None and score >= PARTIAL_CANDIDATE_THRESHOLD:
+                issue_type = "low_confidence_ocr"
+                reason = (
+                    f"Correspondance incertaine ({round(score)}% < {round(match_threshold)}%) — "
+                    "vérification manuelle requise"
+                )
+            else:
+                issue_type = "unmatched_participant"
+                reason = "Aucun participant correspondant trouvé en base"
+
+            if not row_clean.is_signed:
+                reason += " (non signé)"
+
+            item_payload = {
+                "extracted_text": cleaned,
+                "is_signed": row_clean.is_signed,
+                "best_candidate_id": best_cand["id_participant"] if best_cand and score >= PARTIAL_CANDIDATE_THRESHOLD else None,
+                "best_candidate_name": best_cand["nom_complet"] if best_cand and score >= PARTIAL_CANDIDATE_THRESHOLD else None,
+                "match_score": score,
+                "ocr_confidence": round(float(row_clean.confidence), 3),
+                "issue_type": issue_type,
+                "candidates": top_candidates,
+                "reason": reason,
+            }
+
+            if duplicate_idx is None:
+                unmatched_items.append(item_payload)
+            else:
+                prev = unmatched_items[duplicate_idx]
+                prev["is_signed"] = prev["is_signed"] or row_clean.is_signed
+                prev["ocr_confidence"] = max(prev["ocr_confidence"], item_payload["ocr_confidence"])
+                # Prioritize keeping ambiguous_name classification and richer candidates list
+                if (
+                    item_payload["issue_type"] == "ambiguous_name"
+                    and prev["issue_type"] != "ambiguous_name"
+                ) or score > prev["match_score"]:
+                    prev.update(
+                        {
+                            "extracted_text": cleaned,
+                            "best_candidate_id": item_payload["best_candidate_id"],
+                            "best_candidate_name": item_payload["best_candidate_name"],
+                            "match_score": score,
+                            "issue_type": item_payload["issue_type"],
+                            "candidates": item_payload["candidates"] or prev["candidates"],
+                            "reason": reason,
+                        }
+                    )
+
+    # Strip internal tracking key before returning
+    recognized_clean = []
+    for item in matched_by_id.values():
+        item.pop("_exact_matricule", None)
+        recognized_clean.append(item)
+
+    recognized_list = sorted(
+        recognized_clean,
+        key=lambda item: (
+            not item["auto_selectable"],
+            item["uncertain"],
+            not item["is_signed"],
+            -item["match_score"],
+            item["nom_complet"],
+        ),
+    )
+
+    # Sort unmatched with ambiguous cases first so the operator sees them immediately
+    unmatched_list = sorted(
+        unmatched_items,
+        key=lambda item: (
+            item["issue_type"] != "ambiguous_name",
+            -item["match_score"],
+            item["extracted_text"].lower(),
+        ),
+    )
+
+    uncertain_count = sum(1 for item in recognized_list if item["uncertain"])
+    ambiguous_count = sum(1 for item in unmatched_list if item["issue_type"] == "ambiguous_name")
+
+    return {
+        "recognized": recognized_list,
+        "unmatched": unmatched_list,
+        "total_detected": len(recognized_list) + len(unmatched_list),
+        "uncertain_count": uncertain_count,
+        "ambiguous_count": ambiguous_count,
+    }
 
 
 def extract_handwritten_attendance(
     image_bytes: bytes,
     candidates: List[Dict[str, Any]],
-    match_threshold: float = 78.0,
+    match_threshold: float = SHEET_MATCH_THRESHOLD,
 ) -> Dict[str, Any]:
     """
     Mode B: Preprocess attendance sheet with CLAHE, slice into 3 overlapping horizontal strips
-    (15% overlap), run context-injected OCR on each strip, and deduplicate with RapidFuzz.
+    (15% overlap), run context-injected OCR on each strip, and resolve with RapidFuzz + ambiguity guard.
     """
     bgr = _load_oriented_bgr(image_bytes)
     enhanced = _apply_clahe(bgr, clip_limit=2.5)
@@ -316,12 +710,13 @@ def extract_handwritten_attendance(
             "1. Lis UNIQUEMENT les lignes de participants physiquement imprimées ou écrites dans CETTE bande d'image.\n"
             "2. Ne recopie JAMAIS des personnes de la liste JSON qui ne sont PAS visibles dans cette image.\n"
             "3. Ignore les en-têtes de colonnes ('Nom Complet', 'Matricule', 'Signature', 'EMINES').\n"
-            "4. Pour chaque ligne visible dans cette bande, retourne :\n"
+            "4. Transcris fidèlement le texte tel qu'écrit sur la feuille sans inventer de lettres manquantes.\n"
+            "5. Pour chaque ligne visible dans cette bande, retourne :\n"
             "   - extracted_text : nom complet lu sur la ligne.\n"
             "   - extracted_matricule : matricule lu sur la ligne (ou null).\n"
-            "   - matched_participant_id : id_participant correspondant dans la base JSON, ou null.\n"
+            "   - matched_participant_id : id_participant correspondant dans la base JSON uniquement si évident, sinon null.\n"
             "   - is_signed : true s'il y a une signature, paraphe ou coche dans la colonne Signature, false si la case est vide.\n"
-            "   - confidence : score entre 0.0 et 1.0."
+            "   - confidence : score honnête entre 0.0 et 1.0 (inférieur à 0.7 si écriture floue ou difficile à lire)."
         )
 
         strip_result = _call_ollama_structured(
@@ -335,83 +730,4 @@ def extract_handwritten_attendance(
             row.extracted_text = cleaned
             all_raw_rows.append(row)
 
-    # Merge and deduplicate across strips
-    matched_by_id: Dict[int, Dict[str, Any]] = {}
-    unmatched_items: List[Dict[str, Any]] = []
-
-    for row in all_raw_rows:
-        best_cand, score = _match_row_to_candidates(row, candidates)
-        if best_cand is not None and score >= match_threshold:
-            pid = best_cand["id_participant"]
-            uncertain = score < 88.0 or not row.is_signed or row.confidence < 0.72
-            existing = matched_by_id.get(pid)
-            if existing is None:
-                matched_by_id[pid] = {
-                    "id_participant": pid,
-                    "nom_complet": best_cand["nom_complet"],
-                    "matricule": best_cand.get("matricule"),
-                    "entreprise_nom": best_cand.get("entreprise_nom"),
-                    "extracted_text": row.extracted_text,
-                    "is_signed": row.is_signed,
-                    "match_score": score,
-                    "uncertain": uncertain,
-                    "inscribed_in_formation": bool(best_cand.get("inscribed_in_formation")),
-                    "already_marked": bool(best_cand.get("already_marked")),
-                    "recently_marked": bool(best_cand.get("recently_marked")),
-                }
-            else:
-                existing["is_signed"] = existing["is_signed"] or row.is_signed
-                if score > existing["match_score"]:
-                    existing["match_score"] = score
-                    existing["extracted_text"] = row.extracted_text
-                existing["uncertain"] = (
-                    existing["match_score"] < 88.0 or not existing["is_signed"]
-                )
-        else:
-            # Deduplicate unmatched entries across strip overlap zones
-            row_norm = _normalize_text(row.extracted_text)
-            duplicate_idx: Optional[int] = None
-            for idx, existing_u in enumerate(unmatched_items):
-                if fuzz.token_sort_ratio(row_norm, _normalize_text(existing_u["extracted_text"])) >= 82.0:
-                    duplicate_idx = idx
-                    break
-
-            reason = (
-                "Correspondance partielle (< 78%) — vérification manuelle requise"
-                if best_cand is not None and score >= 45.0
-                else "Aucun participant correspondant trouvé en base"
-            )
-            if not row.is_signed:
-                reason += " (non signé)"
-
-            if duplicate_idx is None:
-                unmatched_items.append(
-                    {
-                        "extracted_text": row.extracted_text,
-                        "is_signed": row.is_signed,
-                        "best_candidate_id": best_cand["id_participant"] if best_cand else None,
-                        "best_candidate_name": best_cand["nom_complet"] if best_cand else None,
-                        "match_score": score,
-                        "reason": reason,
-                    }
-                )
-            else:
-                prev = unmatched_items[duplicate_idx]
-                prev["is_signed"] = prev["is_signed"] or row.is_signed
-                if score > prev["match_score"]:
-                    prev["match_score"] = score
-                    prev["extracted_text"] = row.extracted_text
-                    prev["best_candidate_id"] = best_cand["id_participant"] if best_cand else None
-                    prev["best_candidate_name"] = best_cand["nom_complet"] if best_cand else None
-                    prev["reason"] = reason
-
-    recognized_list = sorted(
-        matched_by_id.values(),
-        key=lambda item: (not item["is_signed"], -item["match_score"], item["nom_complet"]),
-    )
-
-    return {
-        "recognized": recognized_list,
-        "unmatched": unmatched_items,
-        "total_detected": len(recognized_list) + len(unmatched_items),
-    }
+    return resolve_sheet_rows(all_raw_rows, candidates, match_threshold=match_threshold)

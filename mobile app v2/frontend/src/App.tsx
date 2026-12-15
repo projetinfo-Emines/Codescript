@@ -3,11 +3,13 @@ import {
   api,
   ApiError,
   clearAuthSession,
+  getAllowedTargetFieldForRole,
   getServerUrl,
   getStoredToken,
   getStoredUser,
   registerUnauthorizedHandler,
   setServerUrl,
+  type AgentCandidateInfo,
   type CheckinQrResponse,
   type ConfirmBadgeResponse,
   type DashboardSummary,
@@ -16,6 +18,7 @@ import {
   type ScanBadgeResponse,
   type ScanSheetResponse,
   type SheetRecognizedRow,
+  type SheetUnmatchedRow,
   type TargetField,
   type UserInfo,
 } from '@/api/client';
@@ -56,7 +59,7 @@ type IconName =
   | 'grid'
   | 'refresh';
 
-function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
+function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
     shield: (
       <>
@@ -194,6 +197,12 @@ function formatFrenchDateParts(isoDate?: string | null) {
   };
 }
 
+function targetFieldLabel(target: TargetField): string {
+  if (target === 'session') return 'Salle (Session)';
+  if (target === 'resto') return 'Restaurant';
+  return 'Entrée CCI';
+}
+
 function Button({
   children,
   variant = 'primary',
@@ -202,7 +211,7 @@ function Button({
   type = 'button',
 }: {
   children: ReactNode;
-  variant?: 'primary' | 'ghost';
+  variant?: 'primary' | 'ghost' | 'secondary';
   onClick?: () => void;
   disabled?: boolean;
   type?: 'button' | 'submit';
@@ -236,7 +245,7 @@ function StatusBar() {
   const now = new Date();
   const clock = `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
   return (
-    <div className="status">
+    <div className="status" aria-hidden="true">
       <strong>{clock}</strong>
       <span className="status-icons">● ◔ ▰</span>
     </div>
@@ -305,7 +314,6 @@ function LoginScreen({
         <button
           type="button"
           className="server-pill"
-          style={{ justifySelf: 'end' }}
           onClick={() => {
             setServerDraft(getServerUrl());
             setServerModalOpen(true);
@@ -322,52 +330,54 @@ function LoginScreen({
         <h1>
           Connexion
           <br />
-          Administrateur
+          Opérateur
         </h1>
-        <p className="lead">Entrez vos identifiants institutionnels</p>
+        <p className="lead">Entrez vos identifiants institutionnels (Sécurité, Formateur ou Restauration)</p>
 
         <form className="form" onSubmit={handleSubmit}>
           {errorMsg && (
             <div className="error-banner" role="alert">
-              <Icon name="alert" size={16} />
+              <Icon name="alert" size={18} />
               <span>{errorMsg}</span>
             </div>
           )}
 
           <label className="field">
-            <span>Identifiant</span>
-            <input
-              placeholder="securite / formateur / restau"
-              value={identifiant}
-              onChange={(e) => setIdentifiant(e.target.value)}
-              autoCapitalize="none"
-              autoCorrect="off"
-            />
-            <i>
-              <Icon name="mail" size={20} />
-            </i>
+            <span className="field-label">Identifiant</span>
+            <div className="field-input-row">
+              <input
+                placeholder="securite / formateur / restau"
+                value={identifiant}
+                onChange={(e) => setIdentifiant(e.target.value)}
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="username"
+              />
+              <span className="field-icon" aria-hidden="true">
+                <Icon name="mail" size={19} />
+              </span>
+            </div>
           </label>
 
           <label className="field">
-            <span>Mot de passe</span>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              placeholder="••••••••"
-              value={motDePasse}
-              onChange={(e) => setMotDePasse(e.target.value)}
-            />
-            <i
-              role="button"
-              tabIndex={0}
-              aria-label="Afficher ou masquer le mot de passe"
-              style={{ cursor: 'pointer' }}
-              onClick={(e) => {
-                e.preventDefault();
-                setShowPassword((v) => !v);
-              }}
-            >
-              <Icon name="eye" size={20} />
-            </i>
+            <span className="field-label">Mot de passe</span>
+            <div className="field-input-row">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={motDePasse}
+                onChange={(e) => setMotDePasse(e.target.value)}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="field-icon"
+                aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                <Icon name="eye" size={19} />
+              </button>
+            </div>
           </label>
 
           <button
@@ -389,7 +399,7 @@ function LoginScreen({
 
       {serverModalOpen && (
         <div className="modal-backdrop">
-          <div className="modal-card">
+          <div className="modal-card" role="dialog" aria-modal="true" aria-label="Configuration Serveur API">
             <div className="modal-head">
               <strong>Configuration Serveur API</strong>
               <button
@@ -401,43 +411,57 @@ function LoginScreen({
                 <Icon name="close" size={18} />
               </button>
             </div>
-            <p className="lead" style={{ fontSize: 12 }}>
-              Indiquez l’IP locale Wi-Fi de votre PC (ex : http://192.168.1.25:8000) pour connecter le téléphone sans recompiler l’APK.
+            <p className="lead" style={{ fontSize: 13 }}>
+              Utilisez l’IP Wi-Fi du PC (ex : http://192.168.1.25:8001) ou{' '}
+              <strong>http://localhost:8001</strong> en USB avec{' '}
+              <code>adb reverse tcp:8001 tcp:8001</code>.
             </p>
+            <div className="preset-chips">
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => setServerDraft('http://localhost:8001')}
+              >
+                USB adb (8001)
+              </button>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => setServerDraft('http://localhost:8000')}
+              >
+                Local (8000)
+              </button>
+            </div>
             <label className="field">
-              <span>URL du Backend FastAPI</span>
-              <input
-                value={serverDraft}
-                onChange={(e) => setServerDraft(e.target.value)}
-                placeholder="http://192.168.1.25:8000"
-                autoCapitalize="none"
-              />
+              <span className="field-label">URL du Backend FastAPI</span>
+              <div className="field-input-row">
+                <input
+                  value={serverDraft}
+                  onChange={(e) => setServerDraft(e.target.value)}
+                  placeholder="http://localhost:8001"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                />
+              </div>
             </label>
 
             {healthState === 'ok' && healthDetail && (
-              <div
-                style={{
-                  background: '#EAF4EB',
-                  color: '#1B5E20',
-                  borderRadius: 12,
-                  padding: '9px 11px',
-                  fontSize: 11,
-                }}
-              >
+              <div className="health-ok-box">
                 <strong>Connexion OK</strong> · BDD : {healthDetail.database} · Ollama :{' '}
                 {healthDetail.ollama} ({healthDetail.ollama_model})
               </div>
             )}
 
             {healthState === 'err' && (
-              <div className="error-banner" style={{ fontSize: 11 }}>
+              <div className="error-banner" role="alert">
+                <Icon name="alert" size={16} />
                 <span>{healthError || 'Serveur inaccessible.'}</span>
               </div>
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div className="modal-actions-grid">
               <Button
-                variant="ghost"
+                variant="secondary"
                 onClick={() => void runHealthTest(serverDraft)}
                 disabled={healthState === 'checking'}
               >
@@ -462,48 +486,67 @@ function LoginScreen({
 }
 
 function Dashboard({
-  mode,
   user,
   formations,
   selectedFormationId,
   onSelectFormation,
   summary,
-  targetField,
-  onChangeTargetField,
   onRefresh,
   onScanQr,
   onScanBadge,
   onScanSheet,
   onLogout,
 }: {
-  mode: 'qr' | 'list';
   user: UserInfo;
   formations: Formation[];
   selectedFormationId: number | null;
   onSelectFormation: (id: number) => void;
   summary: DashboardSummary | null;
-  targetField: TargetField;
-  onChangeTargetField: (t: TargetField) => void;
   onRefresh: () => void;
   onScanQr: () => void;
   onScanBadge: () => void;
   onScanSheet: () => void;
   onLogout: () => void;
 }) {
-  const qr = mode === 'qr';
-  const active = summary?.active_formation || formations.find((f) => f.id_formation === selectedFormationId) || formations[0] || null;
+  const isSecurity = user.type_utilisateur === 'SECURITE';
+  const isFormateur = user.type_utilisateur === 'FORMATEUR';
+  const roleTarget = getAllowedTargetFieldForRole(user.type_utilisateur);
+
+  const active =
+    summary?.active_formation ||
+    formations.find((f) => f.id_formation === selectedFormationId) ||
+    formations[0] ||
+    null;
   const dateParts = formatFrenchDateParts(active?.prochaine_session_date);
 
   const totalEmarges = summary?.total_emarges ?? 0;
-  const denom = Math.max(summary?.total_inscrits ?? 0, active?.capacite ?? 0, 1);
+  const totalInscrits = summary?.total_inscrits ?? 0;
+  const denom = Math.max(totalInscrits, active?.capacite ?? 0, 1);
   const pct = Math.min(100, Math.round((totalEmarges / denom) * 100));
 
-  const roleSubtitle =
-    user.type_utilisateur === 'SECURITE'
-      ? 'Sécurité CCI'
-      : user.type_utilisateur === 'FORMATEUR'
-        ? 'Formateur'
-        : 'Restauration';
+  const roleSubtitle = isSecurity
+    ? 'Sécurité CCI'
+    : isFormateur
+      ? 'Formateur'
+      : 'Restauration';
+
+  const counterLabel = isSecurity
+    ? 'Entrées CCI'
+    : isFormateur
+      ? 'En salle'
+      : 'Restaurant';
+
+  const scopeTitle = isSecurity
+    ? 'Contrôle d’accès — Entrée CCI'
+    : isFormateur
+      ? 'Pointage en salle uniquement'
+      : 'Pointage Restaurant uniquement';
+
+  const scopeDesc = isSecurity
+    ? 'QR codes d’invitation, badges professionnels (OCR) et inscriptions sur place.'
+    : isFormateur
+      ? 'Profil Formateur : scan des fiches de présence en salle et validation des présences salle.'
+      : 'Profil Restauration : scan des fiches du restaurant et validation des passages restaurant.';
 
   const firstName = user.nom_affiche.split(' ')[0] || user.identifiant;
 
@@ -516,12 +559,16 @@ function Dashboard({
           <small>{roleSubtitle}</small>
           <strong>EMINES / UM6P</strong>
         </div>
-        <span className="session-dot">
-          {active?.prochaine_session_debut ? `${active.prochaine_session_debut.slice(0, 5)}` : 'En ligne'}
-        </span>
-        <button type="button" className="logout-btn" onClick={onLogout}>
-          Quitter
-        </button>
+        <div className="dash-top-actions">
+          <span className="session-dot">
+            {active?.prochaine_session_debut
+              ? active.prochaine_session_debut.slice(0, 5)
+              : 'En ligne'}
+          </span>
+          <button type="button" className="logout-btn" onClick={onLogout}>
+            Quitter
+          </button>
+        </div>
       </header>
 
       <section className="scroll">
@@ -530,42 +577,50 @@ function Dashboard({
             <div className="eyebrow">Aujourd’hui</div>
             <h1>Bonjour, {firstName}</h1>
           </div>
-          <span className="date-badge">
-            {dateParts.day}
-            <br />
+          <span className="date-badge" aria-label={dateParts.full}>
+            <span>{dateParts.day}</span>
             <small>{dateParts.monthShort}</small>
           </span>
         </div>
 
         <article className="summary">
           {formations.length > 0 && (
-            <select
-              className="summary-select"
-              aria-label="Formation active"
-              value={selectedFormationId ?? active?.id_formation ?? ''}
-              onChange={(e) => onSelectFormation(Number(e.target.value))}
-            >
-              {formations.map((f) => (
-                <option key={f.id_formation} value={f.id_formation}>
-                  {f.nom_formation}
-                </option>
-              ))}
-            </select>
+            <div className="summary-select-wrap">
+              <select
+                className="summary-select"
+                aria-label="Formation active"
+                value={selectedFormationId ?? active?.id_formation ?? ''}
+                onChange={(e) => onSelectFormation(Number(e.target.value))}
+              >
+                {formations.map((f) => (
+                  <option key={f.id_formation} value={f.id_formation}>
+                    {f.nom_formation}
+                  </option>
+                ))}
+              </select>
+              <span className="summary-select-arrow" aria-hidden="true">
+                ⌄
+              </span>
+            </div>
           )}
-          <div className="summary-meta">
-            <span>
-              <Icon name="calendar" size={16} /> {dateParts.full}
-            </span>
-            <span>
-              <Icon name="pin" size={16} /> EMINES · {active?.salle_nom || 'Campus Benguerir'}
-            </span>
+
+          <div className="summary-body">
+            <div className="summary-meta">
+              <span>
+                <Icon name="calendar" size={15} /> {dateParts.full}
+              </span>
+              <span>
+                <Icon name="pin" size={15} /> EMINES · {active?.salle_nom || 'Campus Benguerir'}
+              </span>
+            </div>
+            <div className="counter">
+              <strong>
+                {totalEmarges} <em>/ {totalInscrits}</em>
+              </strong>
+              <span>{counterLabel}</span>
+            </div>
           </div>
-          <div className="counter">
-            <strong>
-              {totalEmarges} <em>/ {summary?.total_inscrits ?? 0}</em>
-            </strong>
-            <span>Émargés</span>
-          </div>
+
           <div className="progress">
             <i style={{ width: `${pct}%` }} />
           </div>
@@ -573,52 +628,34 @@ function Dashboard({
 
         <h2>Action principale</h2>
 
-        {!qr && (
-          <div className="target-pills" role="group" aria-label="Type de pointage">
-            <button
-              type="button"
-              className={targetField === 'session' ? 'active' : ''}
-              onClick={() => onChangeTargetField('session')}
-            >
-              Salle (Session)
-            </button>
-            <button
-              type="button"
-              className={targetField === 'resto' ? 'active' : ''}
-              onClick={() => onChangeTargetField('resto')}
-            >
-              Restauration
-            </button>
-            <button
-              type="button"
-              className={targetField === 'entree_cci' ? 'active' : ''}
-              onClick={() => onChangeTargetField('entree_cci')}
-            >
-              Entrée CCI
-            </button>
+        <div className="role-scope-banner" role="note">
+          <span className="role-scope-dot" aria-hidden="true" />
+          <div>
+            <strong>{scopeTitle}</strong>
+            <small>{scopeDesc}</small>
           </div>
-        )}
+        </div>
 
         <div className="actions">
-          {qr ? (
+          {isSecurity ? (
             <>
               <button type="button" className="action-card primary-card" onClick={onScanQr}>
                 <span className="action-icon">
-                  <Icon name="scan" size={30} />
+                  <Icon name="scan" size={26} />
                 </span>
                 <span>
                   <strong>Scanner un QR Code</strong>
-                  <small>Pointez vers l’invitation digitale ou papier</small>
+                  <small>Pointez vers l’invitation digitale ou papier pour valider l’Entrée CCI</small>
                 </span>
                 <b>›</b>
               </button>
               <button type="button" className="action-card" onClick={onScanBadge}>
                 <span className="action-icon pale">
-                  <Icon name="face" size={28} />
+                  <Icon name="face" size={26} />
                 </span>
                 <span>
                   <strong>Scanner un Badge (OCR)</strong>
-                  <small>Sans invitation · Vérification & inscription sur place</small>
+                  <small>Sans invitation · Vérification d’identité & inscription sur place</small>
                 </span>
                 <b>›</b>
               </button>
@@ -626,11 +663,18 @@ function Dashboard({
           ) : (
             <button type="button" className="action-card primary-card" onClick={onScanSheet}>
               <span className="action-icon">
-                <Icon name="list" size={28} />
+                <Icon name="list" size={26} />
               </span>
               <span>
-                <strong>Scanner une Liste de Noms</strong>
-                <small>Feuille d’émargement manuscrite · OCR IA local</small>
+                <strong>
+                  {isFormateur
+                    ? 'Scanner une fiche de présence (Salle)'
+                    : 'Scanner une fiche Restaurant'}
+                </strong>
+                <small>
+                  Feuille manuscrite · Agent Vision OCR · Pointage{' '}
+                  {targetFieldLabel(roleTarget)} uniquement
+                </small>
               </span>
               <b>›</b>
             </button>
@@ -647,11 +691,11 @@ function Dashboard({
         <div className="people-list">
           {summary && summary.recent_pointages.length > 0 ? (
             summary.recent_pointages.map((pt) => {
-              const badgeStatus = qr
+              const badgeStatus = isSecurity
                 ? pt.entree_cci
                   ? 'Entrée CCI'
                   : 'En attente'
-                : targetField === 'resto'
+                : roleTarget === 'resto'
                   ? `Resto ×${pt.nb_passages_resto}`
                   : `Salle ×${pt.nb_presences_salle}`;
               return (
@@ -666,7 +710,7 @@ function Dashboard({
                   </div>
                   <span className="time">
                     <i>
-                      <Icon name="check" size={13} />
+                      <Icon name="check" size={12} />
                     </i>
                     {badgeStatus}
                   </span>
@@ -674,8 +718,8 @@ function Dashboard({
               );
             })
           ) : (
-            <div className="person-row" style={{ justifyContent: 'center', color: 'var(--muted)', fontSize: 12 }}>
-              Aucun pointage enregistré pour le moment.
+            <div className="person-row" style={{ justifyContent: 'center', color: 'var(--muted)', fontSize: 13 }}>
+              Aucun pointage {counterLabel.toLowerCase()} enregistré pour le moment.
             </div>
           )}
         </div>
@@ -708,7 +752,7 @@ function Confirmed({
       </nav>
       <section className="result-scroll">
         <div className="success-mark">
-          <Icon name="check" size={42} />
+          <Icon name="check" size={38} />
         </div>
         <div className="status-label">VALIDATION IMMÉDIATE</div>
         <h1>Pointage Confirmé</h1>
@@ -722,7 +766,7 @@ function Confirmed({
               <p>{result.matricule || 'Badge participant'}</p>
             </div>
             <span>
-              <Icon name="check" size={16} />
+              <Icon name="check" size={15} />
             </span>
           </div>
           <div className="info-row">
@@ -730,7 +774,7 @@ function Confirmed({
             <strong>{result.entreprise_nom || 'Participant externe / UM6P'}</strong>
           </div>
           <div className="course">
-            <Icon name="cap" />
+            <Icon name="cap" size={20} />
             <div>
               <small>FORMATION & SALLE</small>
               <strong>{result.nom_formation}</strong>
@@ -740,14 +784,14 @@ function Confirmed({
             </div>
           </div>
           <div className="time-badge">
-            <Icon name="clock" size={17} />
+            <Icon name="clock" size={16} />
             Enregistré à <strong>{timeStr}</strong>
           </div>
         </article>
       </section>
-      <div className="bottom-action result-actions">
+      <div className="bottom-action">
         <Button onClick={onScanNext}>
-          <Icon name="scan" size={19} /> Scanner le suivant
+          <Icon name="scan" size={18} /> Scanner le suivant
         </Button>
         <Button variant="ghost" onClick={onBack}>
           Retour au dashboard
@@ -773,6 +817,8 @@ function Manual({
   const [checked, setChecked] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const isUncertain = Boolean(scanData.ocr_uncertain);
 
   async function handleConfirm() {
     setSubmitting(true);
@@ -807,13 +853,20 @@ function Manual({
         <div className="warning">
           <Icon name="alert" size={19} />
           <span>
-            <strong>Aucune réservation trouvée</strong>
-            <small>Badge reconnu en base — inscription sur place requise</small>
+            <strong>
+              {isUncertain ? 'Vérification requise (OCR incertain)' : 'Aucune réservation trouvée'}
+            </strong>
+            <small>
+              {isUncertain && scanData.uncertainty_reason
+                ? scanData.uncertainty_reason
+                : 'Badge reconnu en base — confirmez l’identité puis inscrivez sur place'}
+            </small>
           </span>
         </div>
 
         {errorMsg && (
-          <div className="error-banner" style={{ marginTop: 10 }}>
+          <div className="error-banner" style={{ marginTop: 10 }} role="alert">
+            <Icon name="alert" size={16} />
             <span>{errorMsg}</span>
           </div>
         )}
@@ -824,10 +877,14 @@ function Manual({
             <div className="profile-avatar small">{getInitials(participant.nom_complet)}</div>
             <div>
               <h2>{participant.nom_complet}</h2>
-              <p>Données vérifiées dans l’annuaire</p>
+              <p>
+                {isUncertain
+                  ? `Correspondance à confirmer (${Math.round((scanData.ocr.confidence || 0) * 100)}% OCR)`
+                  : 'Données vérifiées dans l’annuaire'}
+              </p>
             </div>
-            <span className="verified">
-              <Icon name="check" size={13} />
+            <span className={isUncertain ? 'verified uncertain' : 'verified'}>
+              <Icon name={isUncertain ? 'alert' : 'check'} size={14} />
             </span>
           </div>
           <dl>
@@ -839,27 +896,37 @@ function Manual({
               <dt>Direction / Entité</dt>
               <dd>{participant.entreprise_nom || 'Non renseignée'}</dd>
             </div>
+            {scanData.ocr.nom_complet && (
+              <div>
+                <dt>Lu sur badge (OCR)</dt>
+                <dd>{scanData.ocr.nom_complet}</dd>
+              </div>
+            )}
           </dl>
         </article>
 
         <div className="section-label">ASSIGNER À UNE FORMATION</div>
         <label className="select-field">
-          <span>Formation</span>
-          <select
-            value={selectedFormationId}
-            onChange={(e) => setSelectedFormationId(Number(e.target.value))}
-          >
-            {scanData.formations.map((f) => (
-              <option key={f.id_formation} value={f.id_formation}>
-                {f.nom_formation}
-              </option>
-            ))}
-          </select>
-          <b>⌄</b>
+          <span className="field-label">Formation</span>
+          <div className="field-input-row">
+            <select
+              value={selectedFormationId}
+              onChange={(e) => setSelectedFormationId(Number(e.target.value))}
+            >
+              {scanData.formations.map((f) => (
+                <option key={f.id_formation} value={f.id_formation}>
+                  {f.nom_formation}
+                </option>
+              ))}
+            </select>
+            <span className="field-chevron" aria-hidden="true">
+              ⌄
+            </span>
+          </div>
         </label>
 
         <button type="button" className="checkbox-row" onClick={() => setChecked(!checked)}>
-          <i className={checked ? 'checked' : ''}>{checked && <Icon name="check" size={13} />}</i>
+          <i className={checked ? 'checked' : ''}>{checked && <Icon name="check" size={14} />}</i>
           <span>
             <strong>Valider la présence immédiatement</strong>
             <small>Enregistrer l’entrée CCI après l’inscription sur place</small>
@@ -867,7 +934,7 @@ function Manual({
         </button>
       </section>
 
-      <div className="bottom-action manual-actions">
+      <div className="bottom-action">
         <Button onClick={handleConfirm} disabled={submitting}>
           {submitting ? 'Enregistrement...' : 'Inscrire et Valider l’Émargement'}
         </Button>
@@ -882,10 +949,12 @@ function Manual({
 function Manual2({
   scanData,
   onCancel,
+  onSelectExisting,
   onConfirmed,
 }: {
   scanData: ScanBadgeResponse;
   onCancel: () => void;
+  onSelectExisting: (candidate: AgentCandidateInfo) => void;
   onConfirmed: (res: ConfirmBadgeResponse) => void;
 }) {
   const [nomComplet, setNomComplet] = useState(scanData.ocr.nom_complet || '');
@@ -904,6 +973,9 @@ function Manual2({
   const [checked, setChecked] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const isUncertain = Boolean(scanData.ocr_uncertain);
+  const possibleMatches = scanData.possible_matches ?? [];
 
   async function handleConfirm() {
     if (!nomComplet.trim()) {
@@ -940,7 +1012,7 @@ function Manual2({
       <StatusBar />
       <nav className="nav simple">
         <Back onClick={onCancel} />
-        <strong>Inscription manuelle</strong>
+        <strong>Nouveau participant</strong>
         <button type="button" className="icon-btn" onClick={onCancel} aria-label="Fermer">
           <Icon name="close" />
         </button>
@@ -950,27 +1022,62 @@ function Manual2({
         <div className="warning">
           <Icon name="alert" size={19} />
           <span>
-            <strong>Nouveau participant détecté</strong>
-            <small>Badge absent de la base — complétez l’email pour l’inscrire</small>
+            <strong>
+              {isUncertain ? 'Lecture OCR incertaine — vérifiez les champs' : 'Nouveau participant détecté'}
+            </strong>
+            <small>
+              {scanData.uncertainty_reason
+                ? scanData.uncertainty_reason
+                : 'Badge absent de la base — vérifiez les champs et saisissez l’email pour l’inscrire'}
+            </small>
           </span>
         </div>
 
+        {possibleMatches.length > 0 && (
+          <div className="possible-matches-card">
+            <strong>Participant(s) similaire(s) trouvé(s) en base</strong>
+            <small>
+              Si ce badge appartient déjà à l’une de ces personnes, sélectionnez son profil pour
+              éviter un doublon :
+            </small>
+            {possibleMatches.map((cand) => (
+              <button
+                type="button"
+                key={cand.id_participant}
+                className="possible-match-btn"
+                onClick={() => onSelectExisting(cand)}
+              >
+                <div>
+                  <strong>{cand.nom_complet}</strong>
+                  <small>
+                    {cand.matricule || 'Sans matricule'}
+                    {cand.entreprise_nom ? ` · ${cand.entreprise_nom}` : ''} ·{' '}
+                    {Math.round(cand.match_score)}%
+                  </small>
+                </div>
+                <span>Choisir</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {errorMsg && (
-          <div className="error-banner" style={{ marginTop: 10 }}>
+          <div className="error-banner" style={{ marginTop: 10 }} role="alert">
+            <Icon name="alert" size={16} />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="section-label">INFORMATIONS PARTICIPANT (OCR)</div>
+        <div className="section-label">INFORMATIONS EXTRAITES (OCR)</div>
         <article className="user-card">
           <div className="user-card-head">
             <div className="profile-avatar small">{getInitials(nomComplet)}</div>
             <div>
               <h2>{nomComplet || 'Participant inconnu'}</h2>
-              <p>Extrait du badge ({Math.round((scanData.ocr.confidence || 0) * 100)}% confiance)</p>
+              <p>Confiance OCR : {Math.round((scanData.ocr.confidence || 0) * 100)}%</p>
             </div>
-            <span className="verified">
-              <Icon name="check" size={13} />
+            <span className="verified uncertain" aria-label="À vérifier">
+              <Icon name="alert" size={14} />
             </span>
           </div>
           <dl>
@@ -985,85 +1092,100 @@ function Manual2({
           </dl>
         </article>
 
-        <label className="field manual-email">
-          <span>Nom complet</span>
-          <input
-            value={nomComplet}
-            onChange={(e) => setNomComplet(e.target.value)}
-            placeholder="Prénom Nom"
-          />
-          <i>
-            <Icon name="person" size={18} />
-          </i>
+        <label className="field manual-field">
+          <span className="field-label">Nom complet *</span>
+          <div className="field-input-row">
+            <input
+              value={nomComplet}
+              onChange={(e) => setNomComplet(e.target.value)}
+              placeholder="Prénom Nom"
+            />
+            <span className="field-icon" aria-hidden="true">
+              <Icon name="person" size={18} />
+            </span>
+          </div>
         </label>
 
-        <label className="field manual-email">
-          <span>Matricule Badge</span>
-          <input
-            value={matricule}
-            onChange={(e) => setMatricule(e.target.value)}
-            placeholder="ex: NEW-9901"
-          />
-          <i>
-            <Icon name="face" size={18} />
-          </i>
+        <label className="field manual-field">
+          <span className="field-label">Matricule Badge</span>
+          <div className="field-input-row">
+            <input
+              value={matricule}
+              onChange={(e) => setMatricule(e.target.value)}
+              placeholder="ex: NEW-9901"
+            />
+            <span className="field-icon" aria-hidden="true">
+              <Icon name="face" size={18} />
+            </span>
+          </div>
         </label>
 
-        <label className="field manual-email">
-          <span>Email *</span>
-          <input
-            type="email"
-            placeholder="prenom.nom@ocpgroup.ma"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <i>
-            <Icon name="mail" size={20} />
-          </i>
+        <label className="field manual-field">
+          <span className="field-label">Email *</span>
+          <div className="field-input-row">
+            <input
+              type="email"
+              placeholder="prenom.nom@ocpgroup.ma"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoCapitalize="none"
+            />
+            <span className="field-icon" aria-hidden="true">
+              <Icon name="mail" size={18} />
+            </span>
+          </div>
         </label>
 
         <div className="section-label">ORGANISME & FORMATION</div>
         <label className="select-field" style={{ marginBottom: 10 }}>
-          <span>Entreprise / Organisme</span>
-          <select
-            value={selectedEntrepriseId}
-            onChange={(e) => setSelectedEntrepriseId(e.target.value)}
-          >
-            <option value="">Non spécifiée</option>
-            {scanData.entreprises.map((ent) => (
-              <option key={ent.id_entreprise} value={String(ent.id_entreprise)}>
-                {ent.nom} ({ent.type_organisme || 'Partenaire'})
-              </option>
-            ))}
-          </select>
-          <b>⌄</b>
+          <span className="field-label">Entreprise / Organisme</span>
+          <div className="field-input-row">
+            <select
+              value={selectedEntrepriseId}
+              onChange={(e) => setSelectedEntrepriseId(e.target.value)}
+            >
+              <option value="">Non spécifiée</option>
+              {scanData.entreprises.map((ent) => (
+                <option key={ent.id_entreprise} value={String(ent.id_entreprise)}>
+                  {ent.nom} ({ent.type_organisme || 'Partenaire'})
+                </option>
+              ))}
+            </select>
+            <span className="field-chevron" aria-hidden="true">
+              ⌄
+            </span>
+          </div>
         </label>
 
         <label className="select-field">
-          <span>Formation</span>
-          <select
-            value={selectedFormationId}
-            onChange={(e) => setSelectedFormationId(Number(e.target.value))}
-          >
-            {scanData.formations.map((f) => (
-              <option key={f.id_formation} value={f.id_formation}>
-                {f.nom_formation}
-              </option>
-            ))}
-          </select>
-          <b>⌄</b>
+          <span className="field-label">Formation</span>
+          <div className="field-input-row">
+            <select
+              value={selectedFormationId}
+              onChange={(e) => setSelectedFormationId(Number(e.target.value))}
+            >
+              {scanData.formations.map((f) => (
+                <option key={f.id_formation} value={f.id_formation}>
+                  {f.nom_formation}
+                </option>
+              ))}
+            </select>
+            <span className="field-chevron" aria-hidden="true">
+              ⌄
+            </span>
+          </div>
         </label>
 
         <button type="button" className="checkbox-row" onClick={() => setChecked(!checked)}>
-          <i className={checked ? 'checked' : ''}>{checked && <Icon name="check" size={13} />}</i>
+          <i className={checked ? 'checked' : ''}>{checked && <Icon name="check" size={14} />}</i>
           <span>
             <strong>Valider la présence immédiatement</strong>
-            <small>Enregistrer l’émargement après l’inscription</small>
+            <small>Enregistrer l’entrée CCI après l’inscription sur place</small>
           </span>
         </button>
       </section>
 
-      <div className="bottom-action manual-actions">
+      <div className="bottom-action">
         <Button onClick={handleConfirm} disabled={submitting}>
           {submitting ? 'Enregistrement...' : 'Inscrire et Valider l’Émargement'}
         </Button>
@@ -1085,9 +1207,14 @@ function RegistrationConfirmed({
   return (
     <main className="screen registration-confirmed">
       <StatusBar />
+      <nav className="nav simple">
+        <span className="nav-space" />
+        <strong>Confirmation</strong>
+        <span className="nav-space" />
+      </nav>
       <section className="confirm-simple">
         <div className="success-mark">
-          <Icon name="check" size={42} />
+          <Icon name="check" size={38} />
         </div>
         <div className="status-label">INSCRIPTION CONFIRMÉE</div>
         <h1>Inscription validée</h1>
@@ -1098,7 +1225,7 @@ function RegistrationConfirmed({
         </p>
         <article className="email-note">
           <span>
-            <Icon name="mail" size={22} />
+            <Icon name="mail" size={20} />
           </span>
           <div>
             <strong>Confirmation enregistrée</strong>
@@ -1121,31 +1248,54 @@ function ScanResults({
   onBack,
   onRescan,
   onCommitted,
+  onToast,
 }: {
   initialScan: ScanSheetResponse;
   onBack: () => void;
   onRescan: () => void;
   onCommitted: (msg: string) => void;
+  onToast: (text: string, kind: 'success' | 'error') => void;
 }) {
   const [filter, setFilter] = useState<'all' | 'recognized' | 'review'>('all');
   const [recognizedRows, setRecognizedRows] = useState<SheetRecognizedRow[]>(
     initialScan.recognized,
   );
-  const [unmatchedRows, setUnmatchedRows] = useState(initialScan.unmatched);
+  const [unmatchedRows, setUnmatchedRows] = useState<SheetUnmatchedRow[]>(initialScan.unmatched);
+
+  // CRITICAL: Only auto-select reliable, signed, non-uncertain, non-recent rows!
   const [selectedIds, setSelectedIds] = useState<Set<number>>(
-    () => new Set(initialScan.recognized.filter((r) => r.is_signed).map((r) => r.id_participant)),
+    () =>
+      new Set(
+        initialScan.recognized
+          .filter(
+            (r) =>
+              r.auto_selectable ?? (r.is_signed && !r.uncertain && !r.recently_marked),
+          )
+          .map((r) => r.id_participant),
+      ),
   );
   const [showAllRecognized, setShowAllRecognized] = useState(false);
 
   const [assocIndex, setAssocIndex] = useState<number | null>(null);
   const [searchParticipant, setSearchParticipant] = useState('');
+  const [reportedKeys, setReportedKeys] = useState<Set<string>>(() => new Set());
+  const [reportingKey, setReportingKey] = useState<string | null>(null);
 
   const [committing, setCommitting] = useState(false);
   const [cooldownBlocked, setCooldownBlocked] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const visibleRecognized = showAllRecognized ? recognizedRows : recognizedRows.slice(0, 6);
+  const uncertainRecognized = useMemo(
+    () => recognizedRows.filter((r) => r.uncertain),
+    [recognizedRows],
+  );
+  const reviewCount = unmatchedRows.length + uncertainRecognized.length;
   const totalCount = recognizedRows.length + unmatchedRows.length;
+
+  const displayedRecognized = useMemo(() => {
+    const base = filter === 'review' ? uncertainRecognized : recognizedRows;
+    return showAllRecognized ? base : base.slice(0, 6);
+  }, [filter, recognizedRows, uncertainRecognized, showAllRecognized]);
 
   function toggleParticipant(id: number) {
     setSelectedIds((prev) => {
@@ -1195,10 +1345,9 @@ function ScanResults({
     );
   }, [initialScan.all_participants, searchParticipant]);
 
-  function associateUnmatched(participantId: number) {
-    if (assocIndex === null) return;
+  function associateUnmatchedRow(rowIndex: number, participantId: number) {
     const candidate = initialScan.all_participants.find((p) => p.id_participant === participantId);
-    const row = unmatchedRows[assocIndex];
+    const row = unmatchedRows[rowIndex];
     if (!candidate || !row) return;
 
     setRecognizedRows((prev) => {
@@ -1213,7 +1362,10 @@ function ScanResults({
           extracted_text: row.extracted_text,
           is_signed: row.is_signed,
           match_score: 100,
+          ocr_confidence: 1,
           uncertain: false,
+          uncertainty_reason: null,
+          auto_selectable: true,
           inscribed_in_formation: true,
           already_marked: false,
           recently_marked: false,
@@ -1221,10 +1373,46 @@ function ScanResults({
       ];
     });
     setSelectedIds((prev) => new Set(prev).add(candidate.id_participant));
-    setUnmatchedRows((prev) => prev.filter((_, idx) => idx !== assocIndex));
+    setUnmatchedRows((prev) => prev.filter((_, idx) => idx !== rowIndex));
     setAssocIndex(null);
     setSearchParticipant('');
   }
+
+  async function handleEscalateToAdmin(item: SheetUnmatchedRow, key: string) {
+    setReportingKey(key);
+    try {
+      const resp = await api.reportAgentMessage({
+        issue_type: item.issue_type || 'unmatched_participant',
+        summary: `Vérification demandée (${targetFieldLabel(initialScan.target_field)}) : « ${item.extracted_text} »`,
+        details: item.reason,
+        id_formation: initialScan.id_formation,
+        nom_formation: initialScan.nom_formation,
+        target_field: initialScan.target_field,
+        extracted_data: {
+          extracted_text: item.extracted_text,
+          is_signed: item.is_signed,
+          ocr_confidence: item.ocr_confidence ?? 0,
+          match_score: item.match_score,
+        },
+        candidates: item.candidates ?? [],
+        recommended_action:
+          item.issue_type === 'ambiguous_name' ? 'select_candidate' : 'manual_match_or_register',
+        suggested_candidate_id: item.best_candidate_id,
+      });
+      setReportedKeys((prev) => new Set(prev).add(key));
+      onToast(resp.message, 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Erreur transmission Agents IA.', 'error');
+    } finally {
+      setReportingKey(null);
+    }
+  }
+
+  const issueLabel = (issueType?: string) => {
+    if (issueType === 'ambiguous_name') return 'Nom ambigu';
+    if (issueType === 'low_confidence_ocr') return 'Score incertain';
+    return 'Non reconnu';
+  };
 
   return (
     <main className="screen scan-results">
@@ -1241,45 +1429,64 @@ function ScanResults({
           onClick={onRescan}
           aria-label="Scanner à nouveau"
         >
-          <Icon name="refresh" size={21} />
+          <Icon name="refresh" size={20} />
         </button>
       </nav>
 
       <section className="scan-scroll">
         <article className="analysis-card">
-          <div className="analysis-title">
-            <span>
-              <Icon name="list" size={20} />
-            </span>
-            <div>
-              <small>ANALYSE TERMINÉE ({initialScan.target_field.toUpperCase()})</small>
-              <strong>{initialScan.nom_formation}</strong>
+          <div className="analysis-header">
+            <div className="analysis-title">
+              <span>
+                <Icon name="list" size={20} />
+              </span>
+              <div>
+                <small>POINTAGE {targetFieldLabel(initialScan.target_field).toUpperCase()}</small>
+                <strong>{initialScan.nom_formation}</strong>
+              </div>
+            </div>
+            <div className="stat-total">
+              <strong>{totalCount}</strong>
+              <span>
+                lignes
+                <br />
+                lues
+              </span>
             </div>
           </div>
-          <div className="stat-total">
-            <strong>{totalCount}</strong>
-            <span>
-              noms
-              <br />
-              détectés
-            </span>
-          </div>
+
           <div className="scan-stats">
             <span className="recognized-stat">
               <Icon name="check" size={14} />
-              <b>{recognizedRows.length}</b> Reconnus en base
+              <b>{recognizedRows.length}</b> Reconnus
             </span>
             <span className="unmatched-stat">
               <Icon name="alert" size={14} />
-              <b>{unmatchedRows.length}</b> Non reconnus
+              <b>{reviewCount}</b> À vérifier
             </span>
           </div>
         </article>
 
+        {reviewCount > 0 && (
+          <div className="warning" style={{ marginTop: 12 }}>
+            <Icon name="alert" size={18} />
+            <span>
+              <strong>Vérification humaine requise ({reviewCount})</strong>
+              <small>
+                Les lectures OCR incertaines, non signées ou ambiguës ne sont jamais pré-cochées
+                automatiquement. Vérifiez-les ou signalez-les à la page Agents IA.
+              </small>
+            </span>
+          </div>
+        )}
+
         {errorMsg && (
-          <div className="warning" style={{ marginTop: 12, flexDirection: 'column', alignItems: 'stretch' }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <Icon name="alert" size={17} />
+          <div
+            className="warning"
+            style={{ marginTop: 12, flexDirection: 'column', alignItems: 'stretch' }}
+          >
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <Icon name="alert" size={18} />
               <span>
                 <strong>{cooldownBlocked ? 'Protection anti-doublon (5 min)' : 'Attention'}</strong>
                 <small>{errorMsg}</small>
@@ -1313,27 +1520,31 @@ function ScanResults({
             className={filter === 'review' ? 'active' : ''}
             onClick={() => setFilter('review')}
           >
-            À vérifier ({unmatchedRows.length})
+            À vérifier ({reviewCount})
           </button>
         </div>
 
-        {filter !== 'review' && (
+        {(filter !== 'review' || uncertainRecognized.length > 0) && (
           <section className="scan-section">
             <div className="scan-section-title">
               <div>
-                <h2>Participants Reconnus</h2>
-                <p>Touchez une ligne pour cocher / décocher avant validation</p>
+                <h2>
+                  {filter === 'review'
+                    ? 'Lectures incertaines à confirmer'
+                    : 'Participants Reconnus'}
+                </h2>
+                <p>Touchez une ligne pour cocher ou décocher avant validation</p>
               </div>
               <span>{selectedIds.size}</span>
             </div>
             <div className="recognized-list">
-              {visibleRecognized.length > 0 ? (
-                visibleRecognized.map((row) => {
+              {displayedRecognized.length > 0 ? (
+                displayedRecognized.map((row) => {
                   const isChecked = selectedIds.has(row.id_participant);
                   return (
                     <button
                       type="button"
-                      className="recognized-row"
+                      className={row.uncertain ? 'recognized-row is-uncertain' : 'recognized-row'}
                       key={row.id_participant}
                       onClick={() => toggleParticipant(row.id_participant)}
                     >
@@ -1342,14 +1553,24 @@ function ScanResults({
                         <strong>{row.nom_complet}</strong>
                         <small>
                           {row.matricule || 'Sans matricule'}
-                          {row.entreprise_nom ? ` • ${row.entreprise_nom}` : ''} ·{' '}
+                          {row.entreprise_nom ? ` · ${row.entreprise_nom}` : ''} · Match{' '}
                           {Math.round(row.match_score)}%
+                          {typeof row.ocr_confidence === 'number'
+                            ? ` · OCR ${Math.round(row.ocr_confidence * 100)}%`
+                            : ''}
                           {row.recently_marked ? ' · Récent' : ''}
                         </small>
+                        {row.uncertain && (
+                          <span className="uncertainty-note">
+                            {row.uncertainty_reason || 'Résultat OCR incertain — confirmez manuellement'}
+                          </span>
+                        )}
                       </div>
                       <div className="registered">
-                        <span className={row.is_signed ? '' : 'unsigned'}>
-                          {row.is_signed ? (
+                        <span className={row.is_signed && !row.uncertain ? '' : 'unsigned'}>
+                          {row.uncertain ? (
+                            'À vérifier'
+                          ) : row.is_signed ? (
                             <>
                               <Icon name="check" size={11} /> Signé
                             </>
@@ -1365,12 +1586,12 @@ function ScanResults({
                   );
                 })
               ) : (
-                <div style={{ padding: 14, fontSize: 12, color: 'var(--muted)', textAlign: 'center' }}>
+                <div style={{ padding: 14, fontSize: 13, color: 'var(--muted)', textAlign: 'center' }}>
                   Aucun participant reconnu sur cette feuille.
                 </div>
               )}
             </div>
-            {recognizedRows.length > 6 && (
+            {(filter === 'review' ? uncertainRecognized.length : recognizedRows.length) > 6 && (
               <button
                 type="button"
                 className="more-row"
@@ -1378,8 +1599,10 @@ function ScanResults({
               >
                 {showAllRecognized
                   ? 'Réduire la liste'
-                  : `Afficher les ${recognizedRows.length - 6} autres participants`}{' '}
-                <span>⌄</span>
+                  : `Afficher tous les participants (${
+                      filter === 'review' ? uncertainRecognized.length : recognizedRows.length
+                    })`}{' '}
+                ⌄
               </button>
             )}
           </section>
@@ -1388,32 +1611,77 @@ function ScanResults({
         {filter !== 'recognized' && unmatchedRows.length > 0 && (
           <section className="scan-section anomaly-section">
             <div className="action-alert">
-              <Icon name="alert" size={17} />
+              <Icon name="alert" size={18} />
               <div>
-                <strong>Nécessite une action</strong>
-                <small>Associez manuellement ces lignes à la base participants</small>
+                <strong>Cas ambigus ou non reconnus</strong>
+                <small>Choisissez le bon participant ou signalez le cas à la page Agents IA</small>
               </div>
               <span>{unmatchedRows.length}</span>
             </div>
             <div className="anomaly-list">
-              {unmatchedRows.map((item, index) => (
-                <div className="anomaly-row" key={`${item.extracted_text}-${index}`}>
-                  <span className="alert-avatar">!</span>
-                  <div>
-                    <strong>{item.extracted_text}</strong>
-                    <small>{item.reason}</small>
-                    <em>
-                      {item.best_candidate_name
-                        ? `Suggestion : ${item.best_candidate_name} (${Math.round(item.match_score)}%)`
-                        : 'Aucune suggestion proche'}
-                    </em>
+              {unmatchedRows.map((item, index) => {
+                const rowKey = `${item.extracted_text}-${index}`;
+                const isReported = reportedKeys.has(rowKey);
+                const isSending = reportingKey === rowKey;
+                const cands = item.candidates ?? [];
+
+                return (
+                  <div className="anomaly-row" key={rowKey}>
+                    <div className="anomaly-top">
+                      <span className="alert-avatar">!</span>
+                      <div className="anomaly-info">
+                        <div className="anomaly-head-line">
+                          <strong>{item.extracted_text}</strong>
+                          <span className="issue-pill">{issueLabel(item.issue_type)}</span>
+                        </div>
+                        <small>{item.reason}</small>
+                        {item.best_candidate_name && cands.length === 0 && (
+                          <em>
+                            Suggestion : {item.best_candidate_name} ({Math.round(item.match_score)}%)
+                          </em>
+                        )}
+                      </div>
+                    </div>
+
+                    {cands.length > 0 && (
+                      <div className="candidate-chips">
+                        {cands.map((cand) => (
+                          <button
+                            type="button"
+                            key={cand.id_participant}
+                            className="candidate-chip"
+                            onClick={() => associateUnmatchedRow(index, cand.id_participant)}
+                          >
+                            {cand.nom_complet} ({Math.round(cand.match_score)}%)
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="anomaly-actions">
+                      <button
+                        type="button"
+                        className="anomaly-btn"
+                        onClick={() => setAssocIndex(index)}
+                      >
+                        Associer / Chercher
+                      </button>
+                      <button
+                        type="button"
+                        className={`anomaly-btn ${isReported ? 'sent' : 'secondary'}`}
+                        disabled={isSending || isReported}
+                        onClick={() => void handleEscalateToAdmin(item, rowKey)}
+                      >
+                        {isReported
+                          ? 'Signalé Agents IA ✓'
+                          : isSending
+                            ? 'Envoi...'
+                            : 'Signaler Agents IA'}
+                      </button>
+                    </div>
                   </div>
-                  <button type="button" onClick={() => setAssocIndex(index)}>
-                    Associer
-                    <br />/ Lier
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -1423,7 +1691,7 @@ function ScanResults({
         <Button onClick={() => void handleCommit(false)} disabled={committing || selectedIds.size === 0}>
           {committing
             ? 'Validation en cours...'
-            : `Valider le pointage des ${selectedIds.size} participants`}
+            : `Valider (${selectedIds.size}) — ${targetFieldLabel(initialScan.target_field)}`}
         </Button>
         <button type="button" className="skip-link" onClick={onBack} disabled={committing}>
           Retour sans valider
@@ -1432,7 +1700,7 @@ function ScanResults({
 
       {assocIndex !== null && (
         <div className="modal-backdrop">
-          <div className="modal-card">
+          <div className="modal-card" role="dialog" aria-modal="true" aria-label="Associer un participant">
             <div className="modal-head">
               <strong>Associer « {unmatchedRows[assocIndex]?.extracted_text} »</strong>
               <button
@@ -1442,47 +1710,44 @@ function ScanResults({
                   setAssocIndex(null);
                   setSearchParticipant('');
                 }}
+                aria-label="Fermer"
               >
                 <Icon name="close" size={18} />
               </button>
             </div>
             <label className="field">
-              <span>Rechercher un participant</span>
-              <input
-                value={searchParticipant}
-                onChange={(e) => setSearchParticipant(e.target.value)}
-                placeholder="Nom ou matricule..."
-              />
+              <span className="field-label">Rechercher un participant</span>
+              <div className="field-input-row">
+                <input
+                  value={searchParticipant}
+                  onChange={(e) => setSearchParticipant(e.target.value)}
+                  placeholder="Nom ou matricule..."
+                />
+              </div>
             </label>
-            <div style={{ display: 'grid', gap: 6, maxHeight: 230, overflow: 'auto' }}>
+            <div className="candidate-modal-list">
               {filteredCandidates.map((p) => (
                 <button
                   type="button"
                   key={p.id_participant}
-                  onClick={() => associateUnmatched(p.id_participant)}
-                  style={{
-                    border: '1px solid var(--line)',
-                    borderRadius: 12,
-                    padding: '9px 11px',
-                    background: 'white',
-                    textAlign: 'left',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
+                  className="candidate-modal-item"
+                  onClick={() => associateUnmatchedRow(assocIndex, p.id_participant)}
                 >
                   <div>
-                    <strong style={{ fontSize: 12, display: 'block' }}>{p.nom_complet}</strong>
-                    <small style={{ fontSize: 10, color: 'var(--muted)' }}>
+                    <strong>{p.nom_complet}</strong>
+                    <small>
                       {p.matricule || 'Sans matricule'}
                       {p.entreprise_nom ? ` · ${p.entreprise_nom}` : ''}
                     </small>
                   </div>
-                  <span style={{ color: 'var(--accent)', fontSize: 11, fontWeight: 700 }}>
-                    Choisir
-                  </span>
+                  <span>Choisir</span>
                 </button>
               ))}
+              {filteredCandidates.length === 0 && (
+                <p className="lead" style={{ textAlign: 'center', fontSize: 13, padding: 12 }}>
+                  Aucun participant trouvé.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1505,10 +1770,6 @@ export default function App() {
   const [formations, setFormations] = useState<Formation[]>([]);
   const [selectedFormationId, setSelectedFormationId] = useState<number | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [targetField, setTargetField] = useState<TargetField>(() => {
-    const u = getStoredUser();
-    return u?.type_utilisateur === 'RESTAU' ? 'resto' : 'session';
-  });
 
   const [checkinResult, setCheckinResult] = useState<CheckinQrResponse | null>(null);
   const [badgeScan, setBadgeScan] = useState<ScanBadgeResponse | null>(null);
@@ -1519,6 +1780,8 @@ export default function App() {
   const [toast, setToast] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrInputToken, setQrInputToken] = useState('');
+
+  const nativeMode = isNativeMobile();
 
   const showToast = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
     setToast({ text, kind });
@@ -1535,6 +1798,10 @@ export default function App() {
     setUser(null);
     setSummary(null);
     setFormations([]);
+    setBadgeScan(null);
+    setSheetScanResult(null);
+    setCheckinResult(null);
+    setConfirmBadgeResult(null);
     setScreen('login');
   }, []);
 
@@ -1577,11 +1844,14 @@ export default function App() {
 
   function handleLoginSuccess(loggedUser: UserInfo) {
     setUser(loggedUser);
-    setTargetField(loggedUser.type_utilisateur === 'RESTAU' ? 'resto' : 'session');
     setScreen(loggedUser.type_utilisateur === 'SECURITE' ? 'dashboardQr' : 'dashboardList');
   }
 
   async function processQrToken(token: string) {
+    if (!user || user.type_utilisateur !== 'SECURITE') {
+      showToast('Le scan QR est réservé au profil Sécurité.', 'error');
+      return;
+    }
     const clean = token.trim();
     if (!clean) {
       showToast('QR code vide.', 'error');
@@ -1603,7 +1873,8 @@ export default function App() {
   }
 
   async function handleStartQrScan() {
-    if (isNativeMobile()) {
+    if (!user || user.type_utilisateur !== 'SECURITE') return;
+    if (nativeMode) {
       try {
         const scanned = await scanNativeQrCode();
         if (scanned) {
@@ -1636,13 +1907,17 @@ export default function App() {
   }
 
   async function handleScanBadge() {
+    if (!user || user.type_utilisateur !== 'SECURITE') {
+      showToast('Le scan de badge est réservé au profil Sécurité.', 'error');
+      return;
+    }
     try {
       const captured = await capturePhotoBlob();
       if (!captured) return;
-      setBusyMessage('Analyse du badge par l’agent OCR local (Qwen3-VL)...');
+      setBusyMessage('Analyse du badge par l’agent Vision OCR (Qwen3-VL)...');
       const res = await api.scanBadge(captured.blob, captured.filename);
       setBadgeScan(res);
-      setScreen(res.exists_in_db ? 'manual' : 'manual2');
+      setScreen(res.exists_in_db && res.participant ? 'manual' : 'manual2');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erreur OCR badge.', 'error');
     } finally {
@@ -1651,16 +1926,21 @@ export default function App() {
   }
 
   async function handleScanSheet() {
+    if (!user || (user.type_utilisateur !== 'FORMATEUR' && user.type_utilisateur !== 'RESTAU')) {
+      showToast('Le scan de fiche est réservé aux profils Formateur et Restauration.', 'error');
+      return;
+    }
     const formationId = selectedFormationId ?? formations[0]?.id_formation;
     if (!formationId) {
       showToast('Aucune formation disponible.', 'error');
       return;
     }
+    const lockedTarget = getAllowedTargetFieldForRole(user.type_utilisateur);
     try {
       const captured = await capturePhotoBlob();
       if (!captured) return;
-      setBusyMessage('Analyse multi-bandes de la feuille par l’OCR IA local...');
-      const res = await api.scanSheet(captured.blob, formationId, targetField, captured.filename);
+      setBusyMessage('Analyse multi-bandes de la feuille par l’agent Vision OCR...');
+      const res = await api.scanSheet(captured.blob, formationId, lockedTarget, captured.filename);
       setSheetScanResult(res);
       setScreen('scanResults');
     } catch (err) {
@@ -1670,8 +1950,12 @@ export default function App() {
     }
   }
 
+  const isSecurityUser = user?.type_utilisateur === 'SECURITE';
+  const isSheetUser =
+    user?.type_utilisateur === 'FORMATEUR' || user?.type_utilisateur === 'RESTAU';
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${nativeMode ? 'is-native' : ''}`}>
       <div className="phone">
         {toast && (
           <div className={`toast-banner ${toast.kind}`} role="status">
@@ -1679,26 +1963,23 @@ export default function App() {
             <button
               type="button"
               onClick={() => setToast(null)}
-              style={{ border: 0, background: 'transparent', color: 'inherit', padding: 2 }}
+              style={{ border: 0, background: 'transparent', color: 'inherit', padding: 2, flex: 'none' }}
               aria-label="Fermer"
             >
-              <Icon name="close" size={14} />
+              <Icon name="close" size={16} />
             </button>
           </div>
         )}
 
-        {screen === 'login' && <LoginScreen onLoginSuccess={handleLoginSuccess} />}
+        {(screen === 'login' || !user) && <LoginScreen onLoginSuccess={handleLoginSuccess} />}
 
-        {screen === 'dashboardQr' && user && (
+        {user && isSecurityUser && screen === 'dashboardQr' && (
           <Dashboard
-            mode="qr"
             user={user}
             formations={formations}
             selectedFormationId={selectedFormationId}
             onSelectFormation={(id) => setSelectedFormationId(id)}
             summary={summary}
-            targetField="entree_cci"
-            onChangeTargetField={setTargetField}
             onRefresh={() => void loadDashboardData(selectedFormationId)}
             onScanQr={() => void handleStartQrScan()}
             onScanBadge={() => void handleScanBadge()}
@@ -1707,16 +1988,13 @@ export default function App() {
           />
         )}
 
-        {screen === 'dashboardList' && user && (
+        {user && isSheetUser && screen === 'dashboardList' && (
           <Dashboard
-            mode="list"
             user={user}
             formations={formations}
             selectedFormationId={selectedFormationId}
             onSelectFormation={(id) => setSelectedFormationId(id)}
             summary={summary}
-            targetField={targetField}
-            onChangeTargetField={setTargetField}
             onRefresh={() => void loadDashboardData(selectedFormationId)}
             onScanQr={() => void handleStartQrScan()}
             onScanBadge={() => void handleScanBadge()}
@@ -1725,7 +2003,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'confirmed' && checkinResult && (
+        {user && isSecurityUser && screen === 'confirmed' && checkinResult && (
           <Confirmed
             result={checkinResult}
             onBack={() => {
@@ -1736,7 +2014,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'manual' && badgeScan && (
+        {user && isSecurityUser && screen === 'manual' && badgeScan && badgeScan.participant && (
           <Manual
             scanData={badgeScan}
             onCancel={() => setScreen('dashboardQr')}
@@ -1747,10 +2025,25 @@ export default function App() {
           />
         )}
 
-        {screen === 'manual2' && badgeScan && (
+        {user && isSecurityUser && screen === 'manual2' && badgeScan && (
           <Manual2
             scanData={badgeScan}
             onCancel={() => setScreen('dashboardQr')}
+            onSelectExisting={(cand) => {
+              setBadgeScan({
+                ...badgeScan,
+                exists_in_db: true,
+                participant: {
+                  id_participant: cand.id_participant,
+                  nom_complet: cand.nom_complet,
+                  matricule: cand.matricule,
+                  email: cand.email ?? null,
+                  id_entreprise: null,
+                  entreprise_nom: cand.entreprise_nom,
+                },
+              });
+              setScreen('manual');
+            }}
             onConfirmed={(res) => {
               setConfirmBadgeResult(res);
               setScreen('registrationConfirmed');
@@ -1758,7 +2051,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'registrationConfirmed' && confirmBadgeResult && (
+        {user && isSecurityUser && screen === 'registrationConfirmed' && confirmBadgeResult && (
           <RegistrationConfirmed
             result={confirmBadgeResult}
             onDone={() => {
@@ -1768,7 +2061,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'scanResults' && sheetScanResult && (
+        {user && isSheetUser && screen === 'scanResults' && sheetScanResult && (
           <ScanResults
             initialScan={sheetScanResult}
             onBack={() => {
@@ -1781,12 +2074,13 @@ export default function App() {
               setScreen('dashboardList');
               void loadDashboardData(selectedFormationId);
             }}
+            onToast={showToast}
           />
         )}
 
-        {qrModalOpen && (
+        {qrModalOpen && isSecurityUser && (
           <div className="modal-backdrop">
-            <div className="modal-card">
+            <div className="modal-card" role="dialog" aria-modal="true" aria-label="Scanner un QR Code">
               <div className="modal-head">
                 <strong>Scanner un QR Code</strong>
                 <button
@@ -1798,19 +2092,21 @@ export default function App() {
                   <Icon name="close" size={18} />
                 </button>
               </div>
-              <p className="lead" style={{ fontSize: 12 }}>
+              <p className="lead" style={{ fontSize: 13 }}>
                 Importez une image QR PNG ou saisissez manuellement le jeton d’invitation.
               </p>
-              <Button variant="ghost" onClick={() => void handleQrImageUpload()}>
+              <Button variant="secondary" onClick={() => void handleQrImageUpload()}>
                 <Icon name="scan" size={18} /> Importer une image QR (.png)
               </Button>
               <label className="field">
-                <span>Jeton QR (ex: QR-UM6P-OCP9482-F1)</span>
-                <input
-                  value={qrInputToken}
-                  onChange={(e) => setQrInputToken(e.target.value)}
-                  placeholder="QR-UM6P-..."
-                />
+                <span className="field-label">Jeton QR (ex: QR-UM6P-OCP9482-F1 ou UUID)</span>
+                <div className="field-input-row">
+                  <input
+                    value={qrInputToken}
+                    onChange={(e) => setQrInputToken(e.target.value)}
+                    placeholder="QR-UM6P-..."
+                  />
+                </div>
               </label>
               <Button onClick={() => void processQrToken(qrInputToken)}>
                 Valider l’invitation QR
@@ -1820,13 +2116,13 @@ export default function App() {
         )}
 
         {busyMessage && (
-          <div className="loading-overlay">
+          <div className="loading-overlay" role="status" aria-live="polite">
             <div>
               <div className="spinner" />
-              <strong style={{ display: 'block', fontSize: 15, marginBottom: 6 }}>
+              <strong style={{ display: 'block', fontSize: 16, marginBottom: 6 }}>
                 Traitement en cours
               </strong>
-              <p className="lead" style={{ fontSize: 12 }}>
+              <p className="lead" style={{ fontSize: 13 }}>
                 {busyMessage}
               </p>
             </div>

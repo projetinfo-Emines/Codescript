@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import auth, pointages, security
+from app.routers import agent_vision, auth, pointages, security
 
 
 def create_app() -> FastAPI:
@@ -28,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix=settings.API_V1_STR)
     app.include_router(security.router, prefix=settings.API_V1_STR)
     app.include_router(pointages.router, prefix=settings.API_V1_STR)
+    app.include_router(agent_vision.router, prefix=settings.API_V1_STR)
 
     return app
 

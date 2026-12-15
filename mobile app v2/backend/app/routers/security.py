@@ -22,6 +22,7 @@ from app.models import (
 )
 from app.routers.auth import build_formation_out
 from app.schemas import (
+    AgentCandidateInfo,
     BadgeOcrData,
     CheckinQrRequest,
     CheckinQrResponse,
@@ -33,7 +34,8 @@ from app.schemas import (
     ScanQrRequest,
     ScanQrResponse,
 )
-from app.services.ocr_agent import OcrServiceError, extract_badge_info
+from app.services.agent_messages import agent_message_buffer, build_badge_agent_messages
+from app.services.ocr_agent import OcrServiceError, evaluate_badge_match, extract_badge_info
 
 
 router = APIRouter(
@@ -48,8 +50,11 @@ def _extract_qr_token(raw: str) -> str:
     if cleaned.startswith("{") and cleaned.endswith("}"):
         try:
             data = json.loads(cleaned)
-            if isinstance(data, dict) and data.get("token_qr"):
-                return str(data["token_qr"]).strip()
+            if isinstance(data, dict):
+                for key in ("token_qr", "ticket_token", "token"):
+                    val = data.get(key)
+                    if val:
+                        return str(val).strip()
         except Exception:
             pass
     return cleaned
@@ -220,6 +225,7 @@ def checkin_qr(payload: CheckinQrRequest, db: Session = Depends(get_db)) -> Chec
 @router.post("/scan-badge", response_model=ScanBadgeResponse)
 async def scan_badge(
     file: UploadFile = File(...),
+    current_user: Utilisateur = Depends(require_roles("SECURITE")),
     db: Session = Depends(get_db),
 ) -> ScanBadgeResponse:
     image_bytes = await file.read()
@@ -237,15 +243,29 @@ async def scan_badge(
             detail=str(exc),
         ) from exc
 
-    participant: Optional[Participant] = None
-    mat_clean = ocr_result.matricule.strip().lower()
-    if mat_clean:
-        participant = (
-            db.query(Participant)
-            .options(joinedload(Participant.entreprise))
-            .filter(func.lower(func.trim(Participant.matricule)) == mat_clean)
-            .first()
-        )
+    all_participants = (
+        db.query(Participant)
+        .options(joinedload(Participant.entreprise))
+        .order_by(Participant.nom_complet.asc())
+        .all()
+    )
+    by_pid = {p.id_participant: p for p in all_participants}
+    candidate_dicts = [
+        {
+            "id_participant": p.id_participant,
+            "nom_complet": p.nom_complet,
+            "matricule": p.matricule,
+            "email": p.email,
+            "entreprise_nom": p.entreprise.nom if p.entreprise else None,
+        }
+        for p in all_participants
+    ]
+
+    match_eval = evaluate_badge_match(ocr_result, candidate_dicts)
+    exact_match_dict = match_eval["exact_match"]
+    participant: Optional[Participant] = (
+        by_pid.get(exact_match_dict["id_participant"]) if exact_match_dict else None
+    )
 
     formations = db.query(Formation).order_by(Formation.id_formation.asc()).all()
     entreprises = db.query(Entreprise).order_by(Entreprise.id_entreprise.asc()).all()
@@ -261,6 +281,23 @@ async def scan_badge(
             entreprise_nom=participant.entreprise.nom if participant.entreprise else None,
         )
 
+    possible_matches = [AgentCandidateInfo(**m) for m in match_eval["possible_matches"]]
+    agent_messages = build_badge_agent_messages(
+        exists_in_db=participant is not None,
+        matricule=ocr_result.matricule,
+        nom_complet=ocr_result.nom_complet,
+        entreprise=ocr_result.entreprise,
+        confidence=ocr_result.confidence,
+        ocr_uncertain=bool(match_eval["ocr_uncertain"]),
+        uncertainty_reason=match_eval["uncertainty_reason"],
+        participant=exact_match_dict,
+        possible_matches=possible_matches,
+        user_id=current_user.id_utilisateur,
+        user_identifiant=current_user.identifiant,
+    )
+    if agent_messages:
+        agent_message_buffer.extend(agent_messages)
+
     return ScanBadgeResponse(
         exists_in_db=participant is not None,
         ocr=BadgeOcrData(
@@ -275,6 +312,10 @@ async def scan_badge(
             EntrepriseOut(id_entreprise=e.id_entreprise, nom=e.nom, type_organisme=e.type_organisme)
             for e in entreprises
         ],
+        ocr_uncertain=bool(match_eval["ocr_uncertain"]),
+        uncertainty_reason=match_eval["uncertainty_reason"],
+        possible_matches=possible_matches,
+        agent_messages=agent_messages,
     )
 
 

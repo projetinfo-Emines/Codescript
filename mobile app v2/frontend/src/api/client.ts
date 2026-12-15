@@ -1,12 +1,19 @@
 export type UserRole = 'SECURITE' | 'FORMATEUR' | 'RESTAU';
 export type TargetField = 'session' | 'resto' | 'entree_cci';
 
+export function getAllowedTargetFieldForRole(role: UserRole): TargetField {
+  if (role === 'FORMATEUR') return 'session';
+  if (role === 'RESTAU') return 'resto';
+  return 'entree_cci';
+}
+
 export interface UserInfo {
   id_utilisateur: number;
   identifiant: string;
   type_utilisateur: UserRole;
   id_formateur: number | null;
   nom_affiche: string;
+  allowed_target_field?: TargetField | null;
 }
 
 export interface LoginResponse {
@@ -120,12 +127,65 @@ export interface ParticipantSummary {
   entreprise_nom: string | null;
 }
 
+export interface AgentCandidateInfo {
+  id_participant: number;
+  nom_complet: string;
+  matricule: string | null;
+  email?: string | null;
+  entreprise_nom: string | null;
+  match_score: number;
+  inscribed_in_formation: boolean;
+}
+
+export interface AgentExtractedData {
+  extracted_text: string;
+  extracted_matricule?: string | null;
+  entreprise?: string | null;
+  is_signed?: boolean | null;
+  ocr_confidence?: number | null;
+  match_score?: number | null;
+}
+
+export interface AgentReviewMessage {
+  message_id: string;
+  agent_source: string;
+  agent_version: string;
+  issue_type: string;
+  severity: string;
+  status: string;
+  created_at: string;
+  summary: string;
+  details: string;
+  extracted_data: AgentExtractedData;
+  candidates: AgentCandidateInfo[];
+  context: {
+    flow: string;
+    id_formation: number | null;
+    nom_formation: string | null;
+    target_field: TargetField;
+    user_role: UserRole;
+    triggered_by_user_id: number | null;
+    triggered_by_identifiant: string | null;
+  };
+  human_validation: {
+    required: boolean;
+    recommended_action: string;
+    allowed_actions: string[];
+    suggested_candidate_id: number | null;
+    payload_template: Record<string, unknown>;
+  };
+}
+
 export interface ScanBadgeResponse {
   exists_in_db: boolean;
   ocr: BadgeOcrData;
   participant: ParticipantSummary | null;
   formations: Formation[];
   entreprises: Entreprise[];
+  ocr_uncertain?: boolean;
+  uncertainty_reason?: string | null;
+  possible_matches?: AgentCandidateInfo[];
+  agent_messages?: AgentReviewMessage[];
 }
 
 export interface ConfirmBadgePayload {
@@ -159,7 +219,10 @@ export interface SheetRecognizedRow {
   extracted_text: string;
   is_signed: boolean;
   match_score: number;
+  ocr_confidence?: number;
   uncertain: boolean;
+  uncertainty_reason?: string | null;
+  auto_selectable?: boolean;
   inscribed_in_formation: boolean;
   already_marked: boolean;
   recently_marked: boolean;
@@ -171,6 +234,9 @@ export interface SheetUnmatchedRow {
   best_candidate_id: number | null;
   best_candidate_name: string | null;
   match_score: number;
+  ocr_confidence?: number;
+  issue_type?: string;
+  candidates?: AgentCandidateInfo[];
   reason: string;
 }
 
@@ -181,9 +247,12 @@ export interface ScanSheetResponse {
   total_detected: number;
   recognized_count: number;
   unmatched_count: number;
+  uncertain_count?: number;
+  ambiguous_count?: number;
   recognized: SheetRecognizedRow[];
   unmatched: SheetUnmatchedRow[];
   all_participants: ParticipantSummary[];
+  agent_messages?: AgentReviewMessage[];
 }
 
 export interface CommitSheetResponse {
@@ -203,6 +272,25 @@ export interface CommitSheetResponse {
     nb_presences_salle: number;
     nb_passages_resto: number;
   }>;
+}
+
+export interface AgentMessageReportPayload {
+  issue_type: string;
+  summary: string;
+  details: string;
+  id_formation?: number | null;
+  nom_formation?: string | null;
+  target_field?: TargetField | null;
+  extracted_data?: AgentExtractedData;
+  candidates?: AgentCandidateInfo[];
+  recommended_action?: string;
+  suggested_candidate_id?: number | null;
+}
+
+export interface AgentMessageReportResponse {
+  queued: boolean;
+  message: string;
+  agent_message: AgentReviewMessage;
 }
 
 export class ApiError extends Error {
@@ -436,5 +524,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  reportAgentMessage(payload: AgentMessageReportPayload): Promise<AgentMessageReportResponse> {
+    return apiRequest<AgentMessageReportResponse>('/agent-vision/messages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getAgentMessages(idFormation?: number): Promise<AgentReviewMessage[]> {
+    const qs = idFormation ? `?id_formation=${encodeURIComponent(String(idFormation))}` : '';
+    return apiRequest<AgentReviewMessage[]>(`/agent-vision/messages${qs}`, { method: 'GET' });
   },
 };

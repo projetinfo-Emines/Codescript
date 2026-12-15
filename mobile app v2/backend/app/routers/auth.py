@@ -37,6 +37,13 @@ from app.schemas import (
 router = APIRouter(tags=["auth & metadata"])
 
 
+ROLE_TARGET_FIELD = {
+    "SECURITE": "entree_cci",
+    "FORMATEUR": "session",
+    "RESTAU": "resto",
+}
+
+
 def _build_user_info(user: Utilisateur, db: Session) -> UserInfo:
     nom_affiche = user.identifiant.capitalize()
     if user.id_formateur:
@@ -54,6 +61,7 @@ def _build_user_info(user: Utilisateur, db: Session) -> UserInfo:
         type_utilisateur=user.type_utilisateur,
         id_formateur=user.id_formateur,
         nom_affiche=nom_affiche,
+        allowed_target_field=ROLE_TARGET_FIELD.get(user.type_utilisateur),
     )
 
 
@@ -252,6 +260,12 @@ def dashboard_summary(
     )
     if fid is not None:
         recent_q = recent_q.filter(Pointage.id_formation == fid)
+    if current_user.type_utilisateur == "SECURITE":
+        recent_q = recent_q.filter(Pointage.entree_cci.is_(True))
+    elif current_user.type_utilisateur == "FORMATEUR":
+        recent_q = recent_q.filter(Pointage.session.is_(True))
+    elif current_user.type_utilisateur == "RESTAU":
+        recent_q = recent_q.filter(Pointage.resto.is_(True))
     recent_rows = recent_q.limit(10).all()
 
     recent_out = [
