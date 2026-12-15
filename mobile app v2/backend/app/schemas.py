@@ -1,7 +1,7 @@
 """Pydantic schemas for request validation and API responses."""
 
 from datetime import date, datetime, time
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -17,6 +17,7 @@ class UserInfo(BaseModel):
     type_utilisateur: str
     id_formateur: Optional[int] = None
     nom_affiche: str
+    allowed_target_field: Optional[str] = None
 
 
 class LoginResponse(BaseModel):
@@ -140,12 +141,92 @@ class ParticipantSummaryOut(BaseModel):
     entreprise_nom: Optional[str] = None
 
 
+class AgentCandidateInfo(BaseModel):
+    id_participant: int
+    nom_complet: str
+    matricule: Optional[str] = None
+    email: Optional[str] = None
+    entreprise_nom: Optional[str] = None
+    match_score: float = 0.0
+    inscribed_in_formation: bool = False
+
+
+class AgentExtractedData(BaseModel):
+    extracted_text: str = ""
+    extracted_matricule: Optional[str] = None
+    entreprise: Optional[str] = None
+    is_signed: Optional[bool] = None
+    ocr_confidence: Optional[float] = None
+    match_score: Optional[float] = None
+
+
+class AgentContextInfo(BaseModel):
+    flow: str
+    id_formation: Optional[int] = None
+    nom_formation: Optional[str] = None
+    target_field: str
+    user_role: str
+    triggered_by_user_id: Optional[int] = None
+    triggered_by_identifiant: Optional[str] = None
+
+
+class AgentHumanValidationInfo(BaseModel):
+    required: bool = True
+    recommended_action: str
+    allowed_actions: List[str] = Field(default_factory=list)
+    suggested_candidate_id: Optional[int] = None
+    payload_template: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentReviewMessage(BaseModel):
+    """Structured output contract ready for PostgreSQL `messages_agent` and Django Agents IA page."""
+
+    message_id: str
+    agent_source: str = "agent_vision_ocr"
+    agent_version: str = "2.0"
+    issue_type: str
+    severity: str = "warning"
+    status: str = "pending_human_review"
+    created_at: datetime
+    summary: str
+    details: str
+    extracted_data: AgentExtractedData
+    candidates: List[AgentCandidateInfo] = Field(default_factory=list)
+    context: AgentContextInfo
+    human_validation: AgentHumanValidationInfo
+
+
+class AgentMessageReportRequest(BaseModel):
+    """Payload to submit or escalate an Agent Vision review message toward the Agents IA hub."""
+
+    issue_type: str = Field(..., min_length=1, max_length=60)
+    summary: str = Field(..., min_length=1, max_length=255)
+    details: str = Field(..., min_length=1, max_length=2000)
+    id_formation: Optional[int] = None
+    nom_formation: Optional[str] = None
+    target_field: Optional[str] = None
+    extracted_data: AgentExtractedData = Field(default_factory=AgentExtractedData)
+    candidates: List[AgentCandidateInfo] = Field(default_factory=list)
+    recommended_action: Optional[str] = None
+    suggested_candidate_id: Optional[int] = None
+
+
+class AgentMessageReportResponse(BaseModel):
+    queued: bool = True
+    message: str
+    agent_message: AgentReviewMessage
+
+
 class ScanBadgeResponse(BaseModel):
     exists_in_db: bool
     ocr: BadgeOcrData
     participant: Optional[ParticipantSummaryOut] = None
     formations: List[FormationOut]
     entreprises: List[EntrepriseOut]
+    ocr_uncertain: bool = False
+    uncertainty_reason: Optional[str] = None
+    possible_matches: List[AgentCandidateInfo] = Field(default_factory=list)
+    agent_messages: List[AgentReviewMessage] = Field(default_factory=list)
 
 
 class ConfirmBadgeRequest(BaseModel):
@@ -179,7 +260,10 @@ class SheetRecognizedRow(BaseModel):
     extracted_text: str
     is_signed: bool
     match_score: float
+    ocr_confidence: float = 1.0
     uncertain: bool = False
+    uncertainty_reason: Optional[str] = None
+    auto_selectable: bool = True
     inscribed_in_formation: bool = False
     already_marked: bool = False
     recently_marked: bool = False
@@ -191,6 +275,9 @@ class SheetUnmatchedRow(BaseModel):
     best_candidate_id: Optional[int] = None
     best_candidate_name: Optional[str] = None
     match_score: float = 0.0
+    ocr_confidence: float = 0.0
+    issue_type: str = "unmatched_participant"
+    candidates: List[AgentCandidateInfo] = Field(default_factory=list)
     reason: str
 
 
@@ -206,9 +293,12 @@ class ScanSheetResponse(BaseModel):
     total_detected: int
     recognized_count: int
     unmatched_count: int
+    uncertain_count: int = 0
+    ambiguous_count: int = 0
     recognized: List[SheetRecognizedRow]
     unmatched: List[SheetUnmatchedRow]
     all_participants: List[ParticipantSummaryOut]
+    agent_messages: List[AgentReviewMessage] = Field(default_factory=list)
 
 
 class VisionDecisionsRequest(BaseModel):

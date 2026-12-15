@@ -1,4 +1,4 @@
-"""Attendance Sheet OCR routes for FORMATEUR and RESTAU roles."""
+"""Attendance Sheet OCR routes for FORMATEUR (session only) and RESTAU (resto only) roles."""
 
 from typing import Dict, List, Optional
 from uuid import uuid4
@@ -21,6 +21,7 @@ from app.schemas import (
     SheetUnmatchedRow,
     VisionDecisionsRequest,
 )
+from app.services.agent_messages import agent_message_buffer, build_sheet_agent_messages
 from app.services.cooldown import cooldown_store
 from app.services.ocr_agent import OcrServiceError, extract_handwritten_attendance
 from app.services.vision_inbox import (
@@ -33,18 +34,45 @@ router = APIRouter(
     tags=["pointages"],
 )
 
-ALLOWED_TARGET_FIELDS = {"session", "resto"}
+ALLOWED_TARGET_FIELDS = {"session", "resto", "entree_cci"}
+ROLE_ALLOWED_TARGET_FIELD: Dict[str, str] = {
+    "FORMATEUR": "session",
+    "RESTAU": "resto",
+}
 
 
 def _resolve_target_field(user: Utilisateur, requested: Optional[str]) -> str:
-    """Le rôle authentifié impose le champ ; pas de pointage transversal."""
-    expected = "session" if user.type_utilisateur == "FORMATEUR" else "resto"
-    if requested and requested.strip().lower() != expected:
+    """Resolve and strictly enforce the allowed pointage target_field from the authenticated role."""
+    allowed = ROLE_ALLOWED_TARGET_FIELD.get(user.type_utilisateur)
+    if not allowed:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Le rôle {user.type_utilisateur} ne peut pointer que '{expected}'.",
+            detail=(
+                f"Accès refusé : le rôle '{user.type_utilisateur}' n'est pas autorisé "
+                "à effectuer de pointage par feuille."
+            ),
         )
-    return expected
+
+    if requested is not None and requested.strip():
+        target = requested.strip().lower()
+        if target not in ALLOWED_TARGET_FIELDS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"target_field invalide : '{requested}'. "
+                    "Valeurs reconnues : session, resto, entree_cci."
+                ),
+            )
+        if target != allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Action non autorisée pour le rôle '{user.type_utilisateur}'. "
+                    f"Seul le type de pointage '{allowed}' est permis (reçu : '{target}')."
+                ),
+            )
+
+    return allowed
 
 
 @router.post("/scan-sheet", response_model=ScanSheetResponse)
@@ -105,7 +133,6 @@ async def scan_sheet(
             and (
                 (effective_target == "session" and pt.session)
                 or (effective_target == "resto" and pt.resto)
-                or (effective_target == "entree_cci" and pt.entree_cci)
             )
         )
         recently_marked = cooldown_store.is_recent(
@@ -118,6 +145,7 @@ async def scan_sheet(
                 "id_participant": p.id_participant,
                 "nom_complet": p.nom_complet,
                 "matricule": p.matricule,
+                "email": p.email,
                 "entreprise_nom": ent_nom,
                 "inscribed_in_formation": p.id_participant in inscribed_ids,
                 "already_marked": already_marked,
@@ -144,8 +172,33 @@ async def scan_sheet(
         ) from exc
 
     scan_id = uuid4().hex
-    rows_recognized = [SheetRecognizedRow(**row) for row in ocr_output["recognized"]]
-    rows_unmatched = [SheetUnmatchedRow(**row) for row in ocr_output["unmatched"]]
+    recognized_raw = ocr_output.get("recognized", [])
+    unmatched_raw = ocr_output.get("unmatched", [])
+    rows_recognized = [SheetRecognizedRow(**row) for row in recognized_raw]
+    rows_unmatched = [SheetUnmatchedRow(**row) for row in unmatched_raw]
+
+    # File temporaire conservee pour compatibilite avec l'API du collegue.
+    # La validation administrateur utilise uniquement le pont Django persistant.
+    agent_messages = build_sheet_agent_messages(
+        recognized=recognized_raw,
+        unmatched=unmatched_raw,
+        id_formation=formation.id_formation,
+        nom_formation=formation.nom_formation,
+        target_field=effective_target,
+        user_role=current_user.type_utilisateur,
+        user_id=current_user.id_utilisateur,
+        user_identifiant=current_user.identifiant,
+    )
+    if agent_messages:
+        agent_message_buffer.extend(agent_messages)
+
+    uncertain_count = ocr_output.get(
+        "uncertain_count", sum(1 for row in recognized_raw if row.get("uncertain"))
+    )
+    ambiguous_count = ocr_output.get(
+        "ambiguous_count",
+        sum(1 for row in unmatched_raw if row.get("issue_type") == "ambiguous_name"),
+    )
     result = ScanSheetResponse(
         scan_id=scan_id,
         id_formation=formation.id_formation,
@@ -154,9 +207,12 @@ async def scan_sheet(
         total_detected=ocr_output["total_detected"],
         recognized_count=len(rows_recognized),
         unmatched_count=len(rows_unmatched),
+        uncertain_count=uncertain_count,
+        ambiguous_count=ambiguous_count,
         recognized=rows_recognized,
         unmatched=rows_unmatched,
         all_participants=all_participants_out,
+        agent_messages=agent_messages,
     )
     cases_count = sum(row.uncertain for row in rows_recognized) + len(rows_unmatched)
     result.vision_pending_count = cases_count
@@ -266,21 +322,9 @@ def commit_sheet(
                 )
             )
         else:
-            stmt = (
-                pg_insert(Pointage)
-                .values(
-                    id_participant=pid,
-                    id_formation=payload.id_formation,
-                    resto=False,
-                    session=False,
-                    entree_cci=True,
-                    nb_passages_resto=0,
-                    nb_presences_salle=0,
-                )
-                .on_conflict_do_update(
-                    constraint="uq_pointage_participant_formation",
-                    set_={"entree_cci": True},
-                )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Seuls les pointages 'session' et 'resto' sont autorisés sur cette route.",
             )
 
         db.execute(stmt)
@@ -336,7 +380,8 @@ def commit_sheet(
         if pid in by_pid
     ]
 
-    msg = f"{len(committed_ids)} pointage(s) enregistré(s) sur '{effective_target}'." + vision_note
+    label = "Salle (Session)" if effective_target == "session" else "Restaurant"
+    msg = f"{len(committed_ids)} pointage(s) {label} enregistré(s)." + vision_note
     if skipped_cooldown:
         msg += f" {len(skipped_cooldown)} ignoré(s) (délai anti-doublon 5 min)."
 
