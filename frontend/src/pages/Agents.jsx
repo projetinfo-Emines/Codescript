@@ -43,8 +43,9 @@ function AgentCard({kind,connected,children,summary}) {
     <div className="ai-card-footer">{summary}</div>
   </article>
 }
-function CandidateList({message,selection,onChange,namePrefix}) {
-  const candidates = Array.isArray(message?.context?.candidates) ? message.context.candidates : []
+function CandidateList({message,selection,onChange,namePrefix,extraCandidates=[]}) {
+  const suggested = Array.isArray(message?.context?.candidates) ? message.context.candidates : []
+  const candidates = [...suggested, ...extraCandidates.filter(p=>!suggested.some(c=>c.id_participant===p.id_participant))]
   if (!candidates.length) return <p className="ai-support-note">Aucun candidat fourni par l’agent. Une clarification est nécessaire.</p>
   return <div className="ai-candidates" role="radiogroup" aria-label="Identités proposées">
     {candidates.map((c,i) => <label key={c.id_participant??i} className={`ai-candidate ${String(selection)===String(c.id_participant)?'selected':''}`}>
@@ -70,6 +71,9 @@ export default function Agents() {
   const [formations,setFormations] = useState([])
   const [formationId,setFormationId] = useState('')
   const [visionIdentity,setVisionIdentity] = useState('')
+  const [visionQuery,setVisionQuery] = useState('')
+  const [visionMatches,setVisionMatches] = useState([])
+  const [visionSearchError,setVisionSearchError] = useState('')
   const [busy,setBusy] = useState(false)
   const [formError,setFormError] = useState('')
   const [flash,setFlash] = useState('')
@@ -107,15 +111,17 @@ export default function Agents() {
 
   const current=messages.find(m=>m.id===opened) || null
   const actionable=Boolean(current && ACTIVE.includes(current.status))
-  const needsIdentity=current?.action_code==='confirmer_identite'
+  const needsIdentity=current?.action_code==='confirmer_identite'||(current?.agent==='vision'&&current?.category==='identite')
+  const isVisionReview=current?.agent==='vision'&&current?.category==='identite'
   const needsExcelImport=current?.action_code==='preparer_invitations_excel'
   const canSend=actionable&&!busy&&(
-    decision==='reporter'||decision==='refuser'||
+    decision==='reporter'||decision==='refuser'||(decision==='ignorer'&&isVisionReview)||
     ((decision==='approuver'||(decision==='modifier'&&instruction.trim().length>0))&&(!needsIdentity||Boolean(identity))&&(!needsExcelImport||Boolean(formationId)))
   )
 
   function openMessage(message) {
     setOpened(message.id);setFormError('');setDecision('approuver');setInstruction('');setIdentity('');setFormationId('')
+    setVisionQuery('');setVisionMatches([]);setVisionSearchError('')
     if(message.action_code==='preparer_invitations_excel' && !isAgentInboxPreview){
       agentInbox.formations().then(setFormations).catch(()=>setFormError('Impossible de charger les formations.'))
     }
@@ -135,6 +141,18 @@ export default function Agents() {
     } catch(err){setFormError(err.response?.data?.detail||(isAgentInboxPreview?err.message:errorMessage(err)));return null}
     finally {setBusy(false)}
   }
+  useEffect(()=>{
+    if(!opened||!isVisionReview||isAgentInboxPreview||visionQuery.trim().length<2){
+      setVisionMatches([]);setVisionSearchError('');return undefined
+    }
+    let active=true
+    const timer=window.setTimeout(()=>{
+      agentInbox.visionParticipants(visionQuery.trim()).then(rows=>{if(active)setVisionMatches(rows)})
+        .catch(err=>{if(active)setVisionSearchError(errorMessage(err))})
+    },250)
+    return ()=>{active=false;window.clearTimeout(timer)}
+  },[opened,isVisionReview,visionQuery])
+
   async function submitDecision(event) {
     event.preventDefault()
     if(!current||!canSend)return
@@ -142,7 +160,7 @@ export default function Agents() {
     if(needsIdentity&&['approuver','modifier'].includes(decision))payload.selected_identity_id=Number(identity)
     if(needsExcelImport&&['approuver','modifier'].includes(decision))payload.id_formation=Number(formationId)
     const next=await postAction(current.id,'decision',payload,
-      decision==='refuser'?'Proposition refusée.':decision==='reporter'?'Message reporté.':isAgentInboxPreview?'Décision conservée localement, sans transmission à un agent.':'Décision enregistrée dans la boîte des agents.')
+      decision==='ignorer'?'Ligne OCR ignorée (aucun pointage).':decision==='refuser'?'Proposition refusée.':decision==='reporter'?'Message reporté.':isAgentInboxPreview?'Décision conservée localement, sans transmission à un agent.':'Décision enregistrée dans la boîte des agents.')
     if(next)setOpened(null)
   }
   async function confirmVision() {
@@ -227,12 +245,19 @@ export default function Agents() {
           </section>}
           <section><SectionTitle index="2">Analyse de l’agent IA</SectionTitle><p className="ai-analysis">{current.analysis||'L’agent n’a pas fourni d’analyse.'}</p></section>
           <section><SectionTitle index="3">Action proposée par l’agent IA</SectionTitle><div className="ai-proposal"><div className="ai-proposal-head"><Sparkles size={18}/><strong>Proposition de l’agent</strong></div><p>{current.proposed_action}</p>
-            {needsIdentity&&<><p className="ai-secondary-label">Identité à confirmer</p><CandidateList message={current} selection={identity} onChange={setIdentity} namePrefix="message-candidates"/></>}
+            {needsIdentity&&<><p className="ai-secondary-label">Identité à confirmer</p>
+              {isVisionReview&&<label className="ai-instruction-label">Rechercher dans tous les participants
+                <input className="control" value={visionQuery} onChange={e=>setVisionQuery(e.target.value)} placeholder="Nom ou matricule (2 caractères min.)"/>
+                {visionSearchError&&<small role="alert">{visionSearchError}</small>}
+              </label>}
+              <CandidateList message={current} selection={identity} onChange={setIdentity} namePrefix="message-candidates" extraCandidates={visionMatches}/>
+              <small>La correspondance OCR est indicative : vérifiez le nom sur la fiche avant de confirmer.</small>
+            </>}
           </div></section>
           <section><SectionTitle index="4">Décision de l’administrateur</SectionTitle>
             {actionable?<form id="ai-decision-form" onSubmit={submitDecision}>
               <div className="ai-decisions" role="radiogroup" aria-label="Décision de l’administrateur">
-                {[['approuver','Approuver l’action proposée'],['modifier','Modifier l’instruction'],['refuser','Refuser la proposition']].map(([value,label])=><label key={value} className={`ai-decision-option ${decision===value?'selected':''}`}><input type="radio" name="ai-decision" checked={decision===value} onChange={()=>{setDecision(value);if(value==='modifier'&&!instruction)setInstruction(current.proposed_action)}}/>{label}</label>)}
+                {[['approuver','Approuver l’action proposée'],['modifier','Modifier l’instruction'],['refuser','Refuser la proposition'],...(isVisionReview?[['ignorer','Ignorer cette fausse ligne OCR']]:[])].map(([value,label])=><label key={value} className={`ai-decision-option ${decision===value?'selected':''}`}><input type="radio" name="ai-decision" checked={decision===value} onChange={()=>{setDecision(value);if(value==='modifier'&&!instruction)setInstruction(current.proposed_action)}}/>{label}</label>)}
               </div>
               {current.action_code==='verifier_document' && Array.isArray(current.context?.documents_excel) && current.context.documents_excel.length>0 && <p className="ai-form-error">
                 Ce fichier ne peut pas être importé automatiquement (anomalies ou ancien message). Renvoyez un nouvel e-mail avec un Excel corrigé pour activer la validation des inscriptions.
@@ -251,7 +276,7 @@ export default function Agents() {
               {formError&&<p className="ai-form-error" role="alert">{formError}</p>}
               <div className="ai-footer-actions"><button type="button" className="btn" disabled={busy} onClick={()=>setOpened(null)}>Fermer</button>
                 <button type="button" className="btn" disabled={busy} onClick={()=>{setDecision('reporter');postAction(current.id,'decision',{decision:'reporter'},'Message reporté.').then(next=>{if(next)setOpened(null)})}}><Clock3 size={15}/> Reporter</button>
-                <button className="btn primary" disabled={!canSend} type="submit"><Send size={15}/>{busy?'Enregistrement…':decision==='refuser'?'Confirmer le refus':isAgentInboxPreview?'Enregistrer la décision':'Envoyer à l’agent'}</button>
+                <button className="btn primary" disabled={!canSend} type="submit"><Send size={15}/>{busy?'Enregistrement…':decision==='ignorer'?'Ignorer cette ligne':decision==='refuser'?'Confirmer le refus':isAgentInboxPreview?'Enregistrer la décision':'Envoyer à l’agent'}</button>
               </div>
               <p className="ai-queue-explainer">{isAgentInboxPreview?'Décision conservée sur cet appareil, sans transmission à l’agent.':'La décision est enregistrée dans la boîte des agents. Le résultat sera affiché après confirmation de l’action réellement exécutée.'}</p>
             </form>:<div className="ai-decision-result"><StatusPill status={current.status}/>

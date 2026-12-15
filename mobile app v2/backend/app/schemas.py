@@ -195,6 +195,11 @@ class SheetUnmatchedRow(BaseModel):
 
 
 class ScanSheetResponse(BaseModel):
+    scan_id: str = ""
+    vision_status: str = "aucun_cas"
+    vision_pending_count: int = 0
+    vision_message_ids: List[int] = Field(default_factory=list)
+    vision_detail: Optional[str] = None
     id_formation: int
     nom_formation: str
     target_field: str
@@ -206,7 +211,14 @@ class ScanSheetResponse(BaseModel):
     all_participants: List[ParticipantSummaryOut]
 
 
+class VisionDecisionsRequest(BaseModel):
+    scan_id: str = Field(..., min_length=8, max_length=90)
+    id_formation: int
+    target_field: str
+
+
 class CommitSheetRequest(BaseModel):
+    scan_id: Optional[str] = Field(default=None, max_length=90)
     id_formation: int
     target_field: Optional[str] = None
     participant_ids: List[int] = Field(..., min_length=1)

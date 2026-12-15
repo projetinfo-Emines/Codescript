@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 from io import BytesIO
-import json
 import logging
 import math
 import time
@@ -180,7 +179,13 @@ def _call_ollama_structured(
                     }
                 ],
                 "format": json_schema,
-                "options": {"temperature": 0.0, "num_ctx": 4096, "num_predict": 1200},
+                # Les fiches manuscrites peuvent demander plus de tokens que les badges.
+                # En cas de JSON tronque, doubler le budget lors du deuxieme essai.
+                "options": {
+                    "temperature": 0.0,
+                    "num_ctx": 8192,
+                    "num_predict": 2048 if attempt == 1 else 4096,
+                },
                 "keep_alive": "15m",
             }
             if "instruct" not in settings.OLLAMA_MODEL.lower():
@@ -203,6 +208,16 @@ def _call_ollama_structured(
             if attempt < max_retries:
                 time.sleep(0.8)
 
+    # L'erreur de validation detaillee reste dans les journaux du serveur.
+    # Cote mobile, ne pas afficher le JSON complet (il peut depasser l'ecran).
+    if last_error is not None and any(
+        keyword in str(last_error).lower()
+        for keyword in ("invalid json", "json_invalid", "eof while parsing")
+    ):
+        raise OcrServiceError(
+            f"Le modele OCR ({settings.OLLAMA_MODEL}) a produit un JSON incomplet "
+            "apres plusieurs tentatives. Aucune presence n'a ete enregistree."
+        ) from last_error
     raise OcrServiceError(
         f"Erreur du moteur OCR local ({settings.OLLAMA_MODEL}) : {last_error}"
     )
@@ -289,19 +304,9 @@ def extract_handwritten_attendance(
     enhanced = _apply_clahe(bgr, clip_limit=2.5)
     strips = _slice_into_3_overlapping_strips(enhanced)
 
-    # Compact candidate context JSON injected into prompt
-    prompt_candidates = json.dumps(
-        [
-            {
-                "id_participant": c["id_participant"],
-                "nom_complet": c["nom_complet"],
-                "matricule": c.get("matricule") or "",
-            }
-            for c in candidates[:40]
-        ],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+    # Ne pas transmettre au modele les noms de la base : il pouvait les
+    # recopier comme s'ils figuraient sur la feuille, et produire un JSON long
+    # ou incomplet. RapidFuzz effectue deja le matching apres l'OCR.
 
     all_raw_rows: List[SheetRowSchema] = []
     for idx, strip in enumerate(strips):
@@ -309,19 +314,22 @@ def extract_handwritten_attendance(
         strip_b64 = _encode_jpeg_b64(strip_resized)
 
         prompt = (
-            f"Tu es un agent OCR expert analysant la bande {idx + 1}/3 d'une feuille d'émargement papier.\n"
-            "Base de référence des participants possibles (JSON) :\n"
-            f"{prompt_candidates}\n\n"
-            "Règles strictes :\n"
-            "1. Lis UNIQUEMENT les lignes de participants physiquement imprimées ou écrites dans CETTE bande d'image.\n"
-            "2. Ne recopie JAMAIS des personnes de la liste JSON qui ne sont PAS visibles dans cette image.\n"
-            "3. Ignore les en-têtes de colonnes ('Nom Complet', 'Matricule', 'Signature', 'EMINES').\n"
-            "4. Pour chaque ligne visible dans cette bande, retourne :\n"
-            "   - extracted_text : nom complet lu sur la ligne.\n"
-            "   - extracted_matricule : matricule lu sur la ligne (ou null).\n"
-            "   - matched_participant_id : id_participant correspondant dans la base JSON, ou null.\n"
-            "   - is_signed : true s'il y a une signature, paraphe ou coche dans la colonne Signature, false si la case est vide.\n"
-            "   - confidence : score entre 0.0 et 1.0."
+            f"Tu es un agent OCR. Analyse UNIQUEMENT la bande {idx + 1}/{len(strips)} "
+            "d'une feuille de presence.\n"
+            "Renvoie UNIQUEMENT un objet JSON compact {\"rows\": [...]} conforme au schema, "
+            "sans markdown, sans commentaire.\n"
+            "Chaque row correspond a UNE ligne effectivement visible dans l'image. "
+            "N'invente aucun nom et ne deduis aucun participant depuis une liste externe.\n"
+            "Ignore les titres, les en-tetes et les lignes vides.\n"
+            "IMPORTANT : une signature ou un paraphe seul n est PAS un nom. "
+            "N ajoute une ligne que si un nom lisible est present ; ignore les signatures isolees "
+            "et les gribouillis de la colonne signature.\n"
+            "Pour chaque ligne, renseigne extracted_text (nom lu), extracted_matricule "
+            "(sinon null), is_signed (signature/paraphe visible), confidence (0 a 1). "
+            "Mets matched_participant_id a null : l'identification est faite "
+            "ensuite dans PostgreSQL par RapidFuzz.\n"
+            "Si aucune ligne n'est lisible, renvoie {\"rows\": []}. "
+            "Termine le JSON par le caractere }."
         )
 
         strip_result = _call_ollama_structured(
@@ -343,7 +351,9 @@ def extract_handwritten_attendance(
         best_cand, score = _match_row_to_candidates(row, candidates)
         if best_cand is not None and score >= match_threshold:
             pid = best_cand["id_participant"]
-            uncertain = score < 88.0 or not row.is_signed or row.confidence < 0.72
+            # Une signature mal détectée ne rend pas l'identité ambiguë :
+            # le formateur vérifie la signature séparément sur le mobile.
+            uncertain = score < 88.0 or row.confidence < 0.72
             existing = matched_by_id.get(pid)
             if existing is None:
                 matched_by_id[pid] = {
@@ -355,6 +365,7 @@ def extract_handwritten_attendance(
                     "is_signed": row.is_signed,
                     "match_score": score,
                     "uncertain": uncertain,
+                    "_ocr_confidence": row.confidence,
                     "inscribed_in_formation": bool(best_cand.get("inscribed_in_formation")),
                     "already_marked": bool(best_cand.get("already_marked")),
                     "recently_marked": bool(best_cand.get("recently_marked")),
@@ -364,8 +375,9 @@ def extract_handwritten_attendance(
                 if score > existing["match_score"]:
                     existing["match_score"] = score
                     existing["extracted_text"] = row.extracted_text
+                existing["_ocr_confidence"] = max(existing["_ocr_confidence"], row.confidence)
                 existing["uncertain"] = (
-                    existing["match_score"] < 88.0 or not existing["is_signed"]
+                    existing["match_score"] < 88.0 or existing["_ocr_confidence"] < 0.72
                 )
         else:
             # Deduplicate unmatched entries across strip overlap zones
@@ -404,6 +416,9 @@ def extract_handwritten_attendance(
                     prev["best_candidate_id"] = best_cand["id_participant"] if best_cand else None
                     prev["best_candidate_name"] = best_cand["nom_complet"] if best_cand else None
                     prev["reason"] = reason
+
+    for entry in matched_by_id.values():
+        entry.pop("_ocr_confidence", None)
 
     recognized_list = sorted(
         matched_by_id.values(),
