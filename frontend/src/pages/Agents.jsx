@@ -35,8 +35,7 @@ function AgentCard({kind,connected,children,summary}) {
   const Icon = Vision ? ScanLine : Mail
   return <article className="card ai-agent-card">
     <div className="ai-card-leading"><span className="ai-agent-icon"><Icon size={24}/></span><div>
-      <AgentHealth value={connected}/>
-      <h2>Agent IA {Vision?'Vision':'de lecture'}</h2>
+    <h2>Agent IA {Vision?'Vision':'de lecture'}</h2>
       <p>{Vision?'Lit les badges et les feuilles de présence, rapproche les identités.':'Analyse les e-mails, les fichiers Excel et les réclamations.'}</p>
     </div></div>
     <div className="ai-agent-card-body">{children}</div>
