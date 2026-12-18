@@ -13,3 +13,6 @@ venv/
 backend/agent_inbox/*.eml
 backend/agent_inbox/apercu_modele_collegue.pdf
 backend/agent_inbox/README_*.md
+
+# Sauvegardes locales
+*.bak
