@@ -1,0 +1,15 @@
+﻿
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environnements
+.env
+.venv/
+venv/
+
+# Fichiers locaux de test
+backend/agent_inbox/*.eml
+backend/agent_inbox/apercu_modele_collegue.pdf
+backend/agent_inbox/README_*.md
